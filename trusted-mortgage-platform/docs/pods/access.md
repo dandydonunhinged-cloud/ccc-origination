@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `access` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2026-12-12 |
 | Layer | memory+nervous |
 | Section | shared |
@@ -15,10 +15,11 @@ Staff sign-in, roles and the screens staff work in.
 ## Scope
 
 - Password sign-in with a second factor
-- Roles and per-record permissions
+- Roles and permissions by role
 - Protection against forged requests
-- Admin screens: leads, tasks, faults, weekly reviews, settings
+- Admin API: leads, tasks, faults, weekly reviews, markets
 - Markets switched on by state and loan section
+- Still to add: the admin screens themselves, per-address sign-in throttling, password reset
 
 ## Pod before
 

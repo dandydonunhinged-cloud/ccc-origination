@@ -6,7 +6,7 @@ Build and test only until the licence is active in June 2027: no live consumer t
 ## Layout
 
 - `tmap/kernel/`: records, audit log, event bus, self-checks, weekly review.
-- `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`.
+- `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`, `access` (sign-in and admin API; screens still to add).
 - `tmap/catalog.py`: every pod, its neighbours, its checks and its target date.
 - `docs/pods/`: one plan per pod, generated from the catalog.
 - `tests/`: kernel, lead flow and pod-contract tests.
@@ -22,6 +22,11 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 
 `DATABASE_URL` selects the database (SQLite file by default, Postgres in production).
+`TMAP_SECRET_KEY` is required for sign-in: it encrypts stored secrets. Generate one with
+`python -c "from tmap.kernel.crypto import new_key; print(new_key())"` and keep it out of the repo.
+`TMAP_INSECURE_COOKIES=1` allows sign-in over plain http on a local machine only.
+
+First owner account: `python scripts/create_owner.py --email you@example.com --name "Your Name"`.
 
 ## Rules
 

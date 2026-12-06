@@ -8,11 +8,10 @@ from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, UniqueConstra
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
-from tmap.kernel.models import Task, audit, get_setting
+from tmap.kernel.models import audit, DEFAULT_MARKETS, get_setting, Task
 from tmap.kernel.pod import Check, CheckResult, Pod
 
 FIRST_CONTACT_WITHIN = timedelta(minutes=15)
-DEFAULT_MARKETS = [{"state": "TX", "segment": "investor"}, {"state": "TX", "segment": "commercial"}]
 
 # Starting weights carried over from the old lead-scoring bot. Unverified: the
 # weekly review reports conversion by score band so they can be re-fitted.

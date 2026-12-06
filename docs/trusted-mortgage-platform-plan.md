@@ -164,7 +164,7 @@ The stages above are replaced by 22 pods. Each pod has its own plan in `trusted-
 
 **Limit on automatic change.** Weekly reviews and upgrades produce proposals that go through tests and review. Underwriting rules, compliance wording, money and ledgers are never changed automatically, because an unreviewed change there is a regulatory and financial risk.
 
-**Built so far (6 December):** kernel, lead capture and CRM, with 34 passing tests. The code lives in `trusted-mortgage-platform/` inside this repo until the separate repo exists.
+**Built so far (6 December):** kernel, lead capture, CRM, and staff sign-in with the admin API (screens still to add), with 51 passing tests. The code lives in `trusted-mortgage-platform/` inside this repo until the separate repo exists.
 
 ## 6. What is carried over, and from where
 

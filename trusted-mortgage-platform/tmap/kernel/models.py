@@ -127,6 +127,10 @@ def audit(session: Session, *, company_id, actor, entity, entity_id, action, bef
     )
 
 
+# Markets open until an owner changes them: Texas, investor and commercial.
+DEFAULT_MARKETS = [{"state": "TX", "segment": "investor"}, {"state": "TX", "segment": "commercial"}]
+
+
 def get_setting(session: Session, company_id: int, key: str, default=None):
     row = session.query(CompanySetting).filter_by(company_id=company_id, key=key).one_or_none()
     return default if row is None else row.value

@@ -1,4 +1,4 @@
-"""HTTP surface. Only the public lead endpoint and health exist so far."""
+"""HTTP surface: public lead endpoint, health, staff sign-in and the admin API."""
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
@@ -8,6 +8,7 @@ from tmap import bootstrap
 from tmap.kernel import bus
 from tmap.kernel.db import make_engine, make_session_factory
 from tmap.kernel.models import Delivery, Fault
+from tmap.pods.access.routes import build_router
 from tmap.pods.capture.pod import LeadIn
 
 
@@ -42,4 +43,5 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
         # Same answer whatever happened, so the form reveals nothing to bots.
         return {"status": "received"}
 
+    app.include_router(build_router(session_factory, registry, company_id))
     return app

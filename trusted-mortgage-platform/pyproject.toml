@@ -9,6 +9,7 @@ dependencies = [
     "pydantic[email]>=2.7",
     "uvicorn>=0.30",
     "psycopg[binary]>=3.2",
+    "cryptography>=43",
 ]
 
 [project.optional-dependencies]

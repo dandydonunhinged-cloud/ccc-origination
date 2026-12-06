@@ -1,6 +1,6 @@
 # Trusted Mortgage Platform — build plan
 
-Status: draft for approval. Nothing has been built, and no repo has been created.
+Status: in build since 6 December 2026. Revised that day: the system is now built as pods, lead farming comes first, and consumer mortgages are inside the June 2027 scope. Where this document and `trusted-mortgage-platform/docs/pods/` differ, the pod plans are current. See section 5b.
 
 ## 1. What this is
 
@@ -14,8 +14,8 @@ The system must be fully working and proven on test data by June 2027, when the 
 |---|---|
 | Approach | New system. Carry over the lender data, rules, checklists, playbooks and research. Carry over none of the old application code. |
 | Company | Built and branded for Trusted Mortgage Advisors of Texas. Every record is tagged with a company underneath, so it can be sold to other brokerages later without a rebuild. No customer sign-up or billing in the MVP. |
-| Loans | Investor and business-purpose loans first. The data model leaves room for consumer mortgages. |
-| Consumer interest | Captured and referred to a licensed originator, with wording that says so. Not processed in the pipeline. |
+| Loans | Two sections: investor/commercial and direct consumer residential. Both are built and tested by June 2027. Investor/commercial is built first. |
+| Consumer interest | Until the licence is active, consumer leads are captured and referred to a licensed originator, with wording that says so. The consumer pipeline is built and tested on test data, and switched on per state from the admin setting once licensed. |
 | Channels | Brokered loans and loans closed in the company's own name (table-funded and mini-correspondent) are both in the MVP. |
 | Underwriting | Full pre-underwriting to each lender's guidelines now. In-house credit decisions later. |
 | States | Texas is the only state switched on at launch. Others are switched on from an admin screen. |
@@ -141,6 +141,30 @@ Each stage ends with something usable and a demo deal run end to end.
 | Total | 14 to 21 weeks |
 
 The underwriting core is usable about 6 to 7 weeks in. These are estimates, not measurements. Four outside tracks should start in parallel with the build, because they set the real pace: verifying lender guidelines, vendor accounts, attorney review, and warehouse line and investor approvals.
+
+## 5b. Revision of 6 December 2026: pods
+
+The stages above are replaced by 22 pods. Each pod has its own plan in `trusted-mortgage-platform/docs/pods/`, generated from `tmap/catalog.py`, with its purpose, scope, the pods before and after it, its self-checks, its automatic corrections, its weekly review and its done criteria.
+
+**Order.** Lead farming is tested for the whole of January 2027, so its pods are built first, in December 2026. This replaces "underwriting core first".
+
+| When | Pods |
+|---|---|
+| December 2026 | kernel, access, capture, crm, compliance, outreach, prospecting, site |
+| January 2027 | Lead farming test month. Built alongside: lenders, intake, pricing |
+| February to March 2027 | documents, investor underwriting, portal, submission, consumer underwriting |
+| April to early May 2027 | disclosures, closing, funding, compensation, partners, post-close |
+| May 2027 | Security review, real services connected, full rehearsal |
+
+**Every pod:**
+
+- talks to other pods only through declared events, and a test fails if a pod consumes an event nothing emits;
+- runs self-checks every five minutes, corrects operational faults itself, and escalates what it cannot correct once, as a task;
+- runs a weekly review that reports its numbers, its own findings, and dependencies behind the latest release.
+
+**Limit on automatic change.** Weekly reviews and upgrades produce proposals that go through tests and review. Underwriting rules, compliance wording, money and ledgers are never changed automatically, because an unreviewed change there is a regulatory and financial risk.
+
+**Built so far (6 December):** kernel, lead capture and CRM, with 34 passing tests. The code lives in `trusted-mortgage-platform/` inside this repo until the separate repo exists.
 
 ## 6. What is carried over, and from where
 

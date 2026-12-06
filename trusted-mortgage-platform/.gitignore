@@ -1,0 +1,4 @@
+.venv/
+*.db
+*.egg-info/
+.pytest_cache/

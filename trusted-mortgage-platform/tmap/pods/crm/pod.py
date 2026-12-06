@@ -1,0 +1,195 @@
+"""CRM pod: contacts, leads, scoring, routing and the first-contact task."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, UniqueConstraint, case, cast, func, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from tmap.kernel.db import Base, UTCDateTime, utcnow
+from tmap.kernel.models import Task, audit, get_setting
+from tmap.kernel.pod import Check, CheckResult, Pod
+
+FIRST_CONTACT_WITHIN = timedelta(minutes=15)
+DEFAULT_MARKETS = [{"state": "TX", "segment": "investor"}, {"state": "TX", "segment": "commercial"}]
+
+# Starting weights carried over from the old lead-scoring bot. Unverified: the
+# weekly review reports conversion by score band so they can be re-fitted.
+SCORE_WEIGHTS = {
+    "credit": {"740+": 25, "700-739": 20, "660-699": 15, "620-659": 10},
+    "investor_or_commercial": 25,
+    "detailed_message": 10,  # 50 characters or more
+}
+
+STAGES = {
+    "new": {"contacted", "lost", "referred"},
+    "contacted": {"qualified", "lost", "referred"},
+    "qualified": {"application", "lost"},
+    "application": {"lost"},
+    "referred": set(),
+    "lost": {"new"},
+}
+
+
+class Contact(Base):
+    __tablename__ = "crm_contacts"
+    __table_args__ = (UniqueConstraint("company_id", "email"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    email: Mapped[str] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    full_name: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str | None] = mapped_column(String(2))
+    consent_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_sms: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Lead(Base):
+    __tablename__ = "crm_leads"
+    __table_args__ = (UniqueConstraint("company_id", "submission_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    contact_id: Mapped[int] = mapped_column(ForeignKey("crm_contacts.id"))
+    submission_id: Mapped[int | None] = mapped_column(Integer)
+    segment: Mapped[str] = mapped_column(String(20))
+    purpose: Mapped[str | None] = mapped_column(String(60))
+    state: Mapped[str | None] = mapped_column(String(2))
+    source: Mapped[str] = mapped_column(String(60))
+    referral_code: Mapped[str | None] = mapped_column(String(60))
+    score: Mapped[int] = mapped_column(Integer)
+    score_detail: Mapped[Any] = mapped_column(JSON)
+    route: Mapped[str] = mapped_column(String(12))  # pipeline | refer_out | hold
+    route_reason: Mapped[str] = mapped_column(String(200))
+    stage: Mapped[str] = mapped_column(String(20), default="new")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    stage_changed_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+def score_lead(p: dict) -> tuple[int, dict]:
+    detail = {}
+    credit = SCORE_WEIGHTS["credit"].get(p.get("credit_range") or "", 0)
+    if credit:
+        detail["credit"] = credit
+    if p.get("segment") in ("investor", "commercial"):
+        detail["investor_or_commercial"] = SCORE_WEIGHTS["investor_or_commercial"]
+    if len((p.get("message") or "").strip()) >= 50:
+        detail["detailed_message"] = SCORE_WEIGHTS["detailed_message"]
+    return sum(detail.values()), detail
+
+
+def route_lead(markets: list[dict], state: str | None, segment: str) -> tuple[str, str]:
+    if {"state": state, "segment": segment} in markets:
+        return "pipeline", "market is switched on"
+    if segment == "consumer":
+        return "refer_out", "consumer lending is not switched on for this state"
+    if state is None:
+        return "hold", "property state not given"
+    return "hold", f"{state} is not switched on for {segment} loans"
+
+
+class CrmPod(Pod):
+    name = "crm"
+    emits = frozenset({"lead.created", "lead.stage.changed"})
+
+    def consumes(self):
+        return {"lead.captured": self.on_lead_captured}
+
+    def on_lead_captured(self, session: Session, event) -> None:
+        p, company_id = event.payload, event.company_id
+        if session.scalar(select(Lead.id).where(Lead.company_id == company_id,
+                                                Lead.submission_id == p["submission_id"])):
+            return  # already handled; delivery was repeated
+        contact = self._upsert_contact(session, company_id, p, event.created_at)
+        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        route, reason = route_lead(markets, p.get("state"), p["segment"])
+        score, detail = score_lead(p)
+        lead = Lead(company_id=company_id, contact_id=contact.id, submission_id=p["submission_id"],
+                    segment=p["segment"], purpose=p.get("purpose"), state=p.get("state"),
+                    source=p.get("source") or "web", referral_code=p.get("referral_code"),
+                    score=score, score_detail=detail, route=route, route_reason=reason,
+                    created_at=event.created_at, stage_changed_at=event.created_at)
+        session.add(lead)
+        session.flush()
+        self._ensure_task(session, lead, event.created_at)
+        self.emit(session, "lead.created",
+                  {"lead_id": lead.id, "contact_id": contact.id, "segment": lead.segment,
+                   "state": lead.state, "route": route, "score": score}, company_id)
+
+    def _upsert_contact(self, session, company_id, p, at) -> Contact:
+        contact = session.scalars(select(Contact).where(
+            Contact.company_id == company_id, Contact.email == p["email"])).one_or_none()
+        if contact is None:
+            contact = Contact(company_id=company_id, email=p["email"], phone=p.get("phone"),
+                              full_name=p["full_name"], state=p.get("state"), created_at=at)
+            session.add(contact)
+        else:
+            # A public form must never overwrite what we already hold. Fill blanks only.
+            contact.phone = contact.phone or p.get("phone")
+            contact.state = contact.state or p.get("state")
+        if (p.get("consent_email") and not contact.consent_email) or (
+                p.get("consent_sms") and not contact.consent_sms):
+            contact.consent_email = contact.consent_email or bool(p.get("consent_email"))
+            contact.consent_sms = contact.consent_sms or bool(p.get("consent_sms"))
+            contact.consent_at = at
+        session.flush()
+        return contact
+
+    def _ensure_task(self, session, lead: Lead, now) -> None:
+        kinds = {"pipeline": ("first_contact", "Call new lead", FIRST_CONTACT_WITHIN),
+                 "refer_out": ("refer_out", "Refer lead to a licensed originator", timedelta(days=1))}
+        if lead.route not in kinds:
+            return
+        kind, title, within = kinds[lead.route]
+        exists = session.scalar(select(Task.id).where(
+            Task.entity == "lead", Task.entity_id == str(lead.id), Task.kind == kind))
+        if not exists:
+            session.add(Task(company_id=lead.company_id, pod=self.name, kind=kind,
+                             title=f"{title} #{lead.id}", entity="lead", entity_id=str(lead.id),
+                             due_at=now + within))
+
+    def set_stage(self, session: Session, lead: Lead, stage: str, actor: str,
+                  now: datetime | None = None) -> None:
+        if stage not in STAGES.get(lead.stage, set()):
+            raise ValueError(f"a lead cannot move from {lead.stage} to {stage}")
+        now = now or utcnow()
+        before = lead.stage
+        lead.stage, lead.stage_changed_at = stage, now
+        audit(session, company_id=lead.company_id, actor=actor, entity="lead", entity_id=lead.id,
+              action="stage", before=before, after=stage)
+        self.emit(session, "lead.stage.changed",
+                  {"lead_id": lead.id, "from": before, "to": stage}, lead.company_id)
+
+    # -- self-checks -------------------------------------------------------
+    @staticmethod
+    def _untasked(session):
+        tasked = select(Task.entity_id).where(Task.entity == "lead",
+                                              Task.kind.in_(("first_contact", "refer_out")))
+        return session.scalars(select(Lead).where(
+            Lead.stage == "new", Lead.route.in_(("pipeline", "refer_out")),
+            cast(Lead.id, String).not_in(tasked))).all()
+
+    def checks(self) -> list[Check]:
+        def check(session, now):
+            n = len(self._untasked(session))
+            return CheckResult(n == 0, f"{n} new leads have no follow-up task")
+
+        def remedy(session, now):
+            for lead in self._untasked(session):
+                self._ensure_task(session, lead, now)
+
+        return [Check("leads_without_task", check, remedy,
+                      "Every new pipeline or refer-out lead must have a follow-up task.")]
+
+    def optimize(self, session, now):
+        since = now - timedelta(days=28)
+        band = (Lead.score // 20) * 20
+        rows = session.execute(
+            select(band, func.count(),
+                   func.sum(case((Lead.stage.in_(("qualified", "application")), 1), else_=0)))
+            .where(Lead.created_at >= since).group_by(band).order_by(band)).all()
+        return [{"kind": "conversion_by_score_band", "window_days": 28,
+                 "rows": [{"band_from": int(b), "leads": c, "qualified": int(q or 0)}
+                          for b, c, q in rows]}]

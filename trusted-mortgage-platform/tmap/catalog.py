@@ -117,10 +117,11 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("mortgage-deals/distribution/email_sequence_bot.py",),
     ),
     PodSpec(
-        "prospecting", "Prospecting", "respiratory", "shared", "2026-12-24", "planned",
+        "prospecting", "Prospecting", "respiratory", "shared", "2026-12-24", "partial",
         "Lead farming: finds likely borrowers from property and owner records.",
         ("Property-data connector with file import as the fallback", "Prospect filters and saved searches",
-         "De-duplication against contacts", "Residential consumer, investor and commercial lists"),
+         "De-duplication against contacts", "Residential consumer, investor and commercial lists",
+         "Still to add: a live property-data connector, prospect outreach sequences, skip tracing"),
         consumes=("contact.suppressed",),
         emits=("prospect.identified",),
         checks=("Imports that stopped part-way", "Prospects duplicated against existing contacts"),

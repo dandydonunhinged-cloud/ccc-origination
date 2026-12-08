@@ -176,6 +176,20 @@ class CrmPod(Pod):
                             .order_by(Contact.id)).first()
         return self.contact_card(session, c.id) if c else None
 
+    def match_addresses(self, session: Session, company_id: int, emails: set[str],
+                        phones: set[str]) -> dict[str, int]:
+        """Bulk lookup: address -> contact id, for the addresses that belong to a contact."""
+        out: dict[str, int] = {}
+        if emails:
+            for cid, email in session.execute(select(Contact.id, Contact.email).where(
+                    Contact.company_id == company_id, Contact.email.in_(emails)).order_by(Contact.id.desc())):
+                out[email] = cid
+        if phones:
+            for cid, phone in session.execute(select(Contact.id, Contact.phone).where(
+                    Contact.company_id == company_id, Contact.phone.in_(phones)).order_by(Contact.id.desc())):
+                out[phone] = cid
+        return out
+
     def leads_outside_markets(self, session: Session, company_id: int, markets: list[dict],
                               early_only: bool) -> list[Lead]:
         """Pipeline leads whose state and section are not switched on."""

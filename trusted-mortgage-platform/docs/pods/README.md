@@ -17,7 +17,7 @@ The system is built as pods. Each has its own plan, linked below, generated from
 | 2026-12-12 | [CRM and lead pipeline](crm.md) | shared | partial |
 | 2026-12-16 | [Compliance gate](compliance.md) | shared | partial |
 | 2026-12-20 | [Outreach](outreach.md) | shared | partial |
-| 2026-12-24 | [Prospecting](prospecting.md) | shared | planned |
+| 2026-12-24 | [Prospecting](prospecting.md) | shared | partial |
 | 2026-12-28 | [Public site and content](site.md) | shared | planned |
 | 2027-01-16 | [Lender and product data](lenders.md) | shared | planned |
 | 2027-01-23 | [Loan intake and application](intake.md) | shared | planned |

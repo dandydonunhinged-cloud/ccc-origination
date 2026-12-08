@@ -7,7 +7,8 @@ Build and test only until the licence is active in June 2027: no live consumer t
 
 - `tmap/kernel/`: records, audit log, event bus, self-checks, weekly review.
 - `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`, `access` (sign-in and admin API; screens still to add),
-  `compliance`, `outreach` (sandbox sending only: nothing leaves the system yet).
+  `compliance`, `outreach` (sandbox sending only: nothing leaves the system yet),
+  `prospecting` (CSV import and a sandbox property-data search).
 - `tmap/catalog.py`: every pod, its neighbours, its checks and its target date.
 - `docs/pods/`: one plan per pod, generated from the catalog.
 - `tests/`: kernel, lead flow and pod-contract tests.
@@ -30,6 +31,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 First owner account: `python scripts/create_owner.py --email you@example.com --name "Your Name"`.
 
 ## Rules
+
+Which model builds and reviews what: `docs/model-routing.md`.
 
 See `docs/pods/README.md`. In short: a pod talks to other pods only through declared events,
 finds and corrects its own operational faults, escalates what it cannot correct once, and

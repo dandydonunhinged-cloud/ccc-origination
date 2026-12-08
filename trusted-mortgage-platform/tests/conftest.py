@@ -3,9 +3,17 @@ from datetime import datetime, timezone
 import pytest
 
 from tmap import bootstrap
-from tmap.kernel.db import make_engine, make_session_factory
+from tmap.kernel.db import freeze_clock, make_engine, make_session_factory
 
 T0 = datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock():
+    """Records made without an explicit time get T0, so no test depends on today's date."""
+    freeze_clock(T0)
+    yield
+    freeze_clock(None)
 
 
 @pytest.fixture

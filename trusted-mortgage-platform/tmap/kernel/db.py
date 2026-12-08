@@ -10,8 +10,17 @@ from sqlalchemy.pool import StaticPool
 from sqlalchemy.types import TypeDecorator
 
 
+_frozen: datetime | None = None
+
+
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return _frozen or datetime.now(timezone.utc)
+
+
+def freeze_clock(at: datetime | None) -> None:
+    """Tests only: fix the clock at a moment, or pass None to release it."""
+    global _frozen
+    _frozen = at
 
 
 class UTCDateTime(TypeDecorator):

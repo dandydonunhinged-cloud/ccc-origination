@@ -6,7 +6,8 @@ Build and test only until the licence is active in June 2027: no live consumer t
 ## Layout
 
 - `tmap/kernel/`: records, audit log, event bus, self-checks, weekly review.
-- `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`, `access` (sign-in and admin API; screens still to add).
+- `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`, `access` (sign-in and admin API; screens still to add),
+  `compliance`, `outreach` (sandbox sending only: nothing leaves the system yet).
 - `tmap/catalog.py`: every pod, its neighbours, its checks and its target date.
 - `docs/pods/`: one plan per pod, generated from the catalog.
 - `tests/`: kernel, lead flow and pod-contract tests.

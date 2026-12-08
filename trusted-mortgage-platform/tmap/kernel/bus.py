@@ -63,3 +63,33 @@ def dispatch(session: Session, registry: Registry, now: datetime | None = None,
     else:
         session.flush()
     return stats
+
+
+def run_cycle(session: Session, registry: Registry, now: datetime | None = None, rounds: int = 10) -> dict:
+    """One full turn: deliver events until none are left, run each pod's scheduled
+    work, then deliver what that produced. An event chain settles inside one cycle."""
+    # With no fixed time, read the clock afresh each round: an event made a moment
+    # ago is stamped later than the time this cycle started.
+    clock = (lambda: now) if now is not None else utcnow
+    total = {"done": 0, "retry": 0, "dead": 0, "ticks": {}}
+
+    def drain():
+        for _ in range(rounds):
+            stats = dispatch(session, registry, clock())
+            for k in ("done", "retry", "dead"):
+                total[k] += stats[k]
+            if not stats["done"]:
+                break
+
+    drain()
+    for pod in registry.pods():
+        try:
+            with session.begin_nested():
+                out = pod.tick(session, clock())
+        except Exception as exc:  # noqa: BLE001 - one pod's failure must not stop the others
+            out = {"error": repr(exc)[:300]}
+        if out and any(out.values()):
+            total["ticks"][pod.name] = out
+    session.commit()
+    drain()
+    return total

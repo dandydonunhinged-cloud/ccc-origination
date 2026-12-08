@@ -43,6 +43,10 @@ class Pod:
     def checks(self) -> list[Check]:
         return []
 
+    def tick(self, session: Session, now: datetime) -> dict:
+        """Scheduled work, called by the worker every few seconds. Returns counts."""
+        return {}
+
     def optimize(self, session: Session, now: datetime) -> list[dict]:
         """Weekly review. Returns findings; never changes behaviour by itself."""
         return []

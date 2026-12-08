@@ -161,6 +161,37 @@ class CrmPod(Pod):
         self.emit(session, "lead.stage.changed",
                   {"lead_id": lead.id, "from": before, "to": stage}, lead.company_id)
 
+    # -- what other pods may ask ------------------------------------------
+    def contact_card(self, session: Session, contact_id: int) -> dict | None:
+        c = session.get(Contact, contact_id)
+        if c is None:
+            return None
+        return {"id": c.id, "company_id": c.company_id, "full_name": c.full_name, "email": c.email,
+                "phone": c.phone, "state": c.state, "consent_email": c.consent_email,
+                "consent_sms": c.consent_sms}
+
+    def find_contact(self, session: Session, company_id: int, address: str) -> dict | None:
+        col = Contact.email if "@" in address else Contact.phone
+        c = session.scalars(select(Contact).where(Contact.company_id == company_id, col == address)
+                            .order_by(Contact.id)).first()
+        return self.contact_card(session, c.id) if c else None
+
+    def leads_outside_markets(self, session: Session, company_id: int, markets: list[dict],
+                              early_only: bool) -> list[Lead]:
+        """Pipeline leads whose state and section are not switched on."""
+        open_ = {(m["state"], m["segment"]) for m in markets}
+        q = select(Lead).where(Lead.company_id == company_id, Lead.route == "pipeline",
+                               Lead.stage.not_in(("lost", "referred")))
+        if early_only:
+            q = q.where(Lead.stage.in_(("new", "contacted")))
+        return [l for l in session.scalars(q) if (l.state, l.segment) not in open_]
+
+    def hold(self, session: Session, lead: Lead, reason: str, actor: str) -> None:
+        before = lead.route
+        lead.route, lead.route_reason = "hold", reason[:200]
+        audit(session, company_id=lead.company_id, actor=actor, entity="lead", entity_id=lead.id,
+              action="route", before=before, after="hold")
+
     # -- self-checks -------------------------------------------------------
     @staticmethod
     def _untasked(session):

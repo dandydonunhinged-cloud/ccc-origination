@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `compliance` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2026-12-16 |
 | Layer | brain |
 | Section | shared |
@@ -19,6 +19,7 @@ One place that answers: may we contact this person, and may we take this loan he
 - State and licence gating by loan section
 - Versioned disclosure and consent wording
 - Attorney-approved text only: nothing here is self-edited
+- Still to add: do-not-call list lookup, per-state zone tables beyond Texas, counsel review of the hours
 
 ## Pod before
 

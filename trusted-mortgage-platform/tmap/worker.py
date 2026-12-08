@@ -20,9 +20,9 @@ def main() -> None:
     last_check = last_opt = 0.0
     while True:
         with factory() as s:
-            stats = bus.dispatch(s, registry)
+            stats = bus.run_cycle(s, registry)
             if any(stats.values()):
-                log.info("dispatch %s", stats)
+                log.info("cycle %s", stats)
             if time.monotonic() - last_check >= CHECK_EVERY:
                 log.info("checks %s", sentinel.run_checks(s, registry))
                 last_check = time.monotonic()

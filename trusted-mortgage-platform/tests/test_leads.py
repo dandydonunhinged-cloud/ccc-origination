@@ -41,7 +41,7 @@ def test_posted_lead_becomes_contact_lead_and_task(client, session):
     task = session.scalars(select(Task)).one()
     assert task.kind == "first_contact" and task.due_at - lead.created_at == timedelta(minutes=15)
     assert [e.type for e in session.scalars(select(Event).order_by(Event.id))] == [
-        "lead.captured", "lead.created"]
+        "lead.captured", "lead.created", "outreach.sent"]
 
 
 def test_bad_input_is_rejected(client, session):

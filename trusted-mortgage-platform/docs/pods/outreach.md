@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `outreach` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2026-12-20 |
 | Layer | respiratory |
 | Section | shared |
@@ -18,6 +18,7 @@ Email and text sequences to leads and prospects, with replies routed back to the
 - Sequences and templates
 - Send windows and throttling
 - Reply and bounce handling
+- Still to add: live email and SMS connectors with their webhooks, prospect sequences, open tracking
 
 ## Pod before
 

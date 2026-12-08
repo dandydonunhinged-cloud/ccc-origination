@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `site` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2026-12-28 |
 | Layer | respiratory |
 | Section | shared |
@@ -18,14 +18,15 @@ The public pages that bring leads in, for consumer, investor and commercial borr
 - Forms wired to lead capture
 - Calculators
 - One consistent set of disclosures
+- Still to add: live rates from the pricing pod, search-ranking data, the embeddable form for partner sites
 
 ## Pod before
 
-- `lenders`
+
 
 Consumes:
 
-- `rates.published`
+
 
 ## Pod after
 

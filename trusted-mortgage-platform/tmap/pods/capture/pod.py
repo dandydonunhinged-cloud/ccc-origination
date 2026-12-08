@@ -79,13 +79,14 @@ class CapturePod(Pod):
     emits = frozenset({"lead.captured"})
 
     def submit(self, session: Session, company_id: int, lead: LeadIn, ip: str | None = None,
-               now: datetime | None = None) -> LeadSubmission:
+               now: datetime | None = None, consent_text_version: str | None = None) -> LeadSubmission:
+        """`consent_text_version` names the exact consent wording the person was shown."""
         now = now or utcnow()
         email = lead.email.lower()
         sub = LeadSubmission(
             company_id=company_id, received_at=now, email=email, phone=normalize_phone(lead.phone),
             source=lead.source, ip=ip, consent_email=lead.consent_email,
-            consent_sms=lead.consent_sms, consent_text_version=CONSENT_TEXT_VERSION,
+            consent_sms=lead.consent_sms, consent_text_version=(consent_text_version or CONSENT_TEXT_VERSION)[:40],
             data=lead.model_dump(exclude={"website"}), status="accepted",
         )
         if lead.website:

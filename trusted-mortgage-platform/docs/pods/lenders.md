@@ -31,7 +31,6 @@ Consumes:
 ## Pod after
 
 - `pricing`
-- `site`
 
 Emits:
 

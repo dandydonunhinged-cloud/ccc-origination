@@ -19,7 +19,7 @@ Staff sign-in, roles and the screens staff work in.
 - Protection against forged requests
 - Admin API: leads, tasks, faults, weekly reviews, markets
 - Markets switched on by state and loan section
-- Still to add: the admin screens themselves, per-address sign-in throttling, password reset
+- Still to add: per-address sign-in throttling, password reset
 
 ## Pod before
 

@@ -47,7 +47,7 @@ class Suppression(Base):
     address: Mapped[str] = mapped_column(String(320), index=True)  # email or +1 phone
     contact_id: Mapped[int | None] = mapped_column(Integer, index=True)
     reason: Mapped[str] = mapped_column(String(30))
-    source: Mapped[str] = mapped_column(String(60))
+    source: Mapped[str] = mapped_column(String(320))  # a pod name, or the staff email that added it
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 

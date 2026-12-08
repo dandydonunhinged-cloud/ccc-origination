@@ -155,7 +155,16 @@ class AccessPod(Pod):
             return False
         step = _matching_step(crypto.decrypt(cred.totp_secret_enc), code, now)
         if step is None:
+            # Wrong codes count toward the same lockout as wrong passwords. On lockout every open
+            # session is ended, so guessing has to start again from the password. Caller commits.
+            cred.failed_attempts += 1
+            if cred.failed_attempts >= MAX_FAILURES:
+                cred.locked_until, cred.failed_attempts = now + timedelta(minutes=LOCK_MINUTES), 0
+                for s in session.scalars(select(StaffSession).where(StaffSession.user_id == user.id,
+                                                                    StaffSession.revoked_at.is_(None))):
+                    s.revoked_at = now
             return False
+        cred.failed_attempts = 0
         cred.totp_confirmed_at, cred.last_totp_step = now, step
         for s in session.scalars(select(StaffSession).where(StaffSession.user_id == user.id,
                                                             StaffSession.revoked_at.is_(None))):

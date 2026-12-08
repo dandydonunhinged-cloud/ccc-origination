@@ -164,7 +164,7 @@ The stages above are replaced by 22 pods. Each pod has its own plan in `trusted-
 
 **Limit on automatic change.** Weekly reviews and upgrades produce proposals that go through tests and review. Underwriting rules, compliance wording, money and ledgers are never changed automatically, because an unreviewed change there is a regulatory and financial risk.
 
-**Built so far (8 December):** kernel, lead capture, CRM, staff sign-in with the admin API (screens still to add), the compliance gate, outreach sequences in sandbox mode (nothing is really sent), prospecting (list import and a sandbox property search), and the public site in preview mode (program pages, calculators, lead forms), with 234 passing tests.
+**Built so far (8 December):** every pod needed for the January lead-farming test: kernel, lead capture, CRM, staff sign-in with admin screens, the compliance gate, outreach sequences in sandbox mode (nothing is really sent), prospecting (list import and a sandbox property search), and the public site in preview mode, with 268 passing tests.
 
 ## 6. What is carried over, and from where
 

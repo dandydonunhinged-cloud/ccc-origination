@@ -112,6 +112,7 @@ def build_router(session_factory, registry, company_id: int) -> APIRouter:
     def confirm_second_factor(body: CodeBody, ctx=Depends(signed_in)):
         s, user, _ = ctx
         if not access.confirm_totp(s, user, body.code):
+            s.commit()  # keep the failed-attempt count and any lockout
             raise HTTPException(400, "that code is not right")
         s.commit()
         return {"status": "second factor on"}

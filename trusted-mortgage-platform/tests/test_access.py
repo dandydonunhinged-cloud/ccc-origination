@@ -231,3 +231,30 @@ def test_sign_out_ends_the_session(client, session, access, owner):
     headers = sign_in_fully(client, session, access, owner)
     assert client.post("/api/auth/sign-out", headers=headers).status_code == 200
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_guessing_the_second_factor_code_locks_the_account_and_ends_the_session(session, company, access,
+                                                                               owner):
+    raw, staff = access.sign_in(session, company.id, owner.email, PW, now=T0)
+    access.begin_totp(session, owner, "Test Co")
+    for _ in range(access_pod.MAX_FAILURES):
+        assert not access.confirm_totp(session, owner, "000000", T0)
+    session.commit()
+    assert access.authenticate(session, raw, T0) is None, "the session is ended"
+    with pytest.raises(SignInError):
+        access.sign_in(session, company.id, owner.email, PW, now=T0 + timedelta(minutes=1))
+    access.sign_in(session, company.id, owner.email, PW, now=T0 + timedelta(minutes=16))
+
+
+def test_allowed_hosts_let_sign_in_work_behind_a_proxy(monkeypatch):
+    from starlette.requests import Request as _Request
+
+    from tmap.pods.access.screens import same_origin
+
+    def req(host, origin):
+        return _Request({"type": "http", "headers": [(b"host", host.encode()), (b"origin", origin.encode())]})
+
+    assert not same_origin(req("internal:8000", "https://app.example.com"))
+    monkeypatch.setenv("TMAP_ALLOWED_HOSTS", "app.example.com")
+    assert same_origin(req("internal:8000", "https://app.example.com"))
+    assert not same_origin(req("internal:8000", "https://evil.example"))

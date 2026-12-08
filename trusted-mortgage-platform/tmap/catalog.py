@@ -50,7 +50,7 @@ PODS: tuple[PodSpec, ...] = (
         ("Password sign-in with a second factor", "Roles and permissions by role",
          "Protection against forged requests", "Admin API: leads, tasks, faults, weekly reviews, markets",
          "Markets switched on by state and loan section",
-         "Still to add: the admin screens themselves, per-address sign-in throttling, password reset"),
+         "Still to add: per-address sign-in throttling, password reset"),
         emits=("company.settings.changed",),
         checks=("Accounts with no second factor", "Sessions past expiry still active"),
         corrections=("Expired sessions are revoked",),

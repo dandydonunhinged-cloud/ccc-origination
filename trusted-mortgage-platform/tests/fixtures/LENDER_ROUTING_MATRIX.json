@@ -1,0 +1,9 @@
+{"routing_rules": {"ignored": true}, "mappings": {"ignored": true},
+ "lenders": {
+  "alpha": {"name": "Alpha Mortgage Capital, Inc.", "category": "residential_investor",
+   "products": ["dscr", "fix_flip", "bridge_residential"], "property_types": ["sfr", "2-4_unit"],
+   "min_loan": 50000, "max_loan": 2500000, "max_ltv": 75, "min_credit": 680, "states": "nationwide"},
+  "delta": {"name": "Delta Commercial", "category": "commercial", "products": ["dscr", "cmbs", "car_wash_loan"],
+   "max_ltv": 70, "states": ["tx", "OK"]},
+  "epsilon": {"name": "Epsilon", "category": "commercial", "products": ["mezzanine"], "states": "cannabis_legal_states"}
+ }}

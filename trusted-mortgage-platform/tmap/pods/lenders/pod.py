@@ -283,10 +283,11 @@ class LendersPod(Pod):
             return CheckResult(n == 0, f"{n} verified row(s) are past {VERIFY_DAYS} days without re-verification")
 
         def mark_stale(session, now):
-            for row in self._overdue(session, now):
+            rows = self._overdue(session, now)
+            for row in rows:
                 row.status = "stale"  # blocked until a person verifies it again
-            # A person still has to re-verify: leave one task per company, not one per row.
-            for company_id in {self._company_of(session, r) for r in session.dirty if isinstance(r, _Verified)}:
+            # A person still has to re-verify: leave one open task per company, not one per row.
+            for company_id in {self._company_of(session, r) for r in rows}:
                 exists = session.scalar(select(func.count()).select_from(Task).where(
                     Task.company_id == company_id, Task.kind == "reverify_lenders", Task.done_at.is_(None)))
                 if not exists:

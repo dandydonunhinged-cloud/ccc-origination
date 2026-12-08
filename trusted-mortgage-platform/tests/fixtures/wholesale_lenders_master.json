@@ -1,0 +1,10 @@
+{"metadata": {"note": "small test fixture"},
+ "lenders": [
+  {"id": 1, "name": "Alpha Capital LLC", "category": "non-qm", "products": ["DSCR", "Fix & Flip", "Weird Product"],
+   "min_credit": 660, "max_ltv": 80, "min_dscr": 1.0, "min_loan": 100000, "max_loan": 3000000,
+   "rate_range": "from 7.25%", "website": "https://alpha.example.com", "wholesale_tpo": true},
+  {"id": 2, "name": "Beta Lending", "category": "non-qm", "products": ["Bank Statement", "Non-QM"],
+   "min_credit": 0, "max_ltv": 85, "min_dscr": null, "min_loan": null, "max_loan": null, "wholesale_tpo": true},
+  {"id": 3, "name": "Gamma Funding", "category": "dscr", "products": ["No-DSCR", "Weird Product"],
+   "min_credit": 620, "max_ltv": 150, "min_dscr": 1.25, "min_loan": null, "max_loan": null, "wholesale_tpo": true}
+ ]}

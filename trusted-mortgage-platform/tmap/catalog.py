@@ -142,10 +142,11 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("clickclickclose (program pages, calculator.html)", "mortgage-deals (product pages)"),
     ),
     PodSpec(
-        "lenders", "Lender and product data", "memory+nervous", "shared", "2027-01-16", "planned",
+        "lenders", "Lender and product data", "memory+nervous", "shared", "2027-01-16", "partial",
         "The verified table of lenders, products, guidelines, rate sheets and compensation.",
         ("Lenders, products and guideline tiers", "State eligibility", "Rate sheets with effective dates",
-         "Compensation by channel", "Verified-on date and source for every row"),
+         "Compensation by channel", "Verified-on date and source for every row",
+         "Still to add: rate-sheet parsing, guideline document capture, the verification screen in /admin"),
         emits=("lenders.guideline.changed", "rates.published"),
         checks=("Guideline rows not verified in 90 days", "Rate sheets past their effective window"),
         corrections=("Stale rows are blocked from lender-ready files until re-verified",),

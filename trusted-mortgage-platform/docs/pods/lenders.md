@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `lenders` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-01-16 |
 | Layer | memory+nervous |
 | Section | shared |
@@ -19,6 +19,7 @@ The verified table of lenders, products, guidelines, rate sheets and compensatio
 - Rate sheets with effective dates
 - Compensation by channel
 - Verified-on date and source for every row
+- Still to add: rate-sheet parsing, guideline document capture, the verification screen in /admin
 
 ## Pod before
 

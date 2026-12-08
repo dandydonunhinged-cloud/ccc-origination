@@ -1,0 +1,42 @@
+"""Builds the running system: which pods exist and the first company."""
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from tmap.kernel.db import Base
+from tmap.kernel.models import Company
+from tmap.kernel.pod import Registry
+from tmap.kernel.sentinel import KernelPod
+from tmap.pods.access.pod import AccessPod
+from tmap.pods.capture.pod import CapturePod
+from tmap.pods.compliance.pod import CompliancePod
+from tmap.pods.crm.pod import CrmPod
+from tmap.pods.outreach.pod import OutreachPod
+from tmap.pods.prospecting.pod import ProspectingPod
+from tmap.pods.site.pod import SitePod
+
+DEFAULT_COMPANY = ("tmat", "Trusted Mortgage Advisors of Texas")
+
+
+def build_registry() -> Registry:
+    registry = Registry()
+    for pod in (KernelPod(), AccessPod(), CapturePod(), CrmPod(), CompliancePod(), OutreachPod(),
+                ProspectingPod(), SitePod()):
+        registry.register(pod)
+    problems = registry.validate()
+    if problems:
+        raise RuntimeError("pod wiring is broken: " + "; ".join(problems))
+    return registry
+
+
+def init_db(engine) -> None:
+    Base.metadata.create_all(engine)
+
+
+def ensure_company(session, slug: str = DEFAULT_COMPANY[0], name: str = DEFAULT_COMPANY[1]) -> Company:
+    company = session.scalars(select(Company).where(Company.slug == slug)).one_or_none()
+    if company is None:
+        company = Company(slug=slug, name=name)
+        session.add(company)
+        session.commit()
+    return company

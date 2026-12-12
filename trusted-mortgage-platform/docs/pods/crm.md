@@ -44,6 +44,7 @@ Consumes:
 - `compliance`
 - `intake`
 - `outreach`
+- `partners`
 
 Emits:
 

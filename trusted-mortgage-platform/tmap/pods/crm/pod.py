@@ -95,7 +95,8 @@ class CrmPod(Pod):
     emits = frozenset({"lead.created", "lead.stage.changed"})
 
     def consumes(self):
-        return {"lead.captured": self.on_lead_captured, "client.opportunity": self.on_client_opportunity}
+        return {"lead.captured": self.on_lead_captured, "client.opportunity": self.on_client_opportunity,
+                "partner.referral.submitted": self.on_referral}
 
     def on_lead_captured(self, session: Session, event) -> None:
         p, company_id = event.payload, event.company_id
@@ -116,7 +117,35 @@ class CrmPod(Pod):
         self._ensure_task(session, lead, event.created_at)
         self.emit(session, "lead.created",
                   {"lead_id": lead.id, "contact_id": contact.id, "segment": lead.segment,
-                   "state": lead.state, "route": route, "score": score, "source": lead.source}, company_id)
+                   "state": lead.state, "route": route, "score": score, "source": lead.source,
+                   "referral_code": lead.referral_code}, company_id)
+
+    def on_referral(self, session: Session, event) -> None:
+        """A partner sent us someone who asked to be contacted. The partner cannot give marketing consent for
+        them, so the contact gets none: a person calls, and the new-lead sequence is not started."""
+        p, company_id = event.payload, event.company_id
+        key = f"referral:{p['referral_id']}"
+        if session.scalar(select(Lead.id).where(Lead.company_id == company_id, Lead.origin_key == key)):
+            return
+        contact = self._upsert_contact(session, company_id, {"email": p["email"], "phone": p.get("phone"),
+                                                             "full_name": p["full_name"], "state": p.get("state")},
+                                       event.created_at)
+        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        route, reason = route_lead(markets, p.get("state"), p["segment"])
+        score, detail = score_lead({"segment": p["segment"], "purpose": p.get("purpose"), "phone": p.get("phone"),
+                                    "state": p.get("state")})
+        score, detail = min(100, score + 15), {**detail, "partner_referral": 15}
+        lead = Lead(company_id=company_id, contact_id=contact.id, origin_key=key, segment=p["segment"],
+                    purpose=p.get("purpose"), state=p.get("state"), source="partner",
+                    referral_code=p.get("partner_code"), score=score, score_detail=detail, route=route,
+                    route_reason=reason, created_at=event.created_at, stage_changed_at=event.created_at)
+        session.add(lead)
+        session.flush()
+        self._ensure_task(session, lead, event.created_at)
+        self.emit(session, "lead.created",
+                  {"lead_id": lead.id, "contact_id": contact.id, "segment": lead.segment, "state": lead.state,
+                   "route": route, "score": score, "source": lead.source, "referral_code": lead.referral_code,
+                   "referral_id": p["referral_id"]}, company_id)
 
     def on_client_opportunity(self, session: Session, event) -> None:
         """A past client's loan reached a date that matters: a new lead for the same contact, with a call task.

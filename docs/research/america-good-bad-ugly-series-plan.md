@@ -59,12 +59,12 @@ letters, statutes, court opinions, newspapers of the period.
 2. The big states against the small states, and the convention nearly breaks up.
 3. The Connecticut Compromise: two houses, two kinds of representation.
 4. Why they split power three ways.
-5. September 1787: 39 sign, and several refuse.
+5. September 1787: 39 signatures, and three men in the room refuse.
 6. The ratification fight: the Federalist essays and the papers that answered them.
-7. The price of ratification: a promised bill of rights.
-8. Madison writes the amendments he had argued were unnecessary. Ratified 1791.
-9. 1801: a tied election goes to the House, and power changes parties without violence.
-10. Marbury v. Madison, 1803: the Court claims the power to strike down a law.
+7. The price of ratification: the states attach lists of amendments.
+8. Madison, who doubted a bill of rights would work, writes one. Ratified 1791.
+9. The election of 1800 ties, the House decides in 1801, and power changes parties without violence.
+10. Marbury v. Madison, 1803: Marbury loses, and the Court claims the power to strike down a law.
 
 ### Act 2, The Bad
 11. The three-fifths clause: how the count was bargained.
@@ -74,21 +74,21 @@ letters, statutes, court opinions, newspapers of the period.
 15. New Jersey lets some women vote, then takes it away in 1807.
 16. Shays' Rebellion: indebted veterans against the courts.
 17. The Whiskey Rebellion: the new government marches on its own citizens.
-18. The Alien and Sedition Acts, 1798: editors jailed for criticising the president.
-19. The treaties signed with Native nations in these years, and what became of them.
+18. The Alien and Sedition Acts, 1798: a congressman, editors and a labourer jailed for criticism.
+19. The Treaty of Greenville, 1795: what was promised and what became of it.
 20. What the delegates said in private about the compromise they had made.
 
 ### Act 3, The Ugly
-21. Newburgh, 1783: unpaid officers talk of turning the army on Congress.
+21. Newburgh, 1783: unpaid officers, an anonymous address, and what Washington feared it meant.
 22. Ona Judge escapes the president's household, and Washington tries to get her back.
 23. Jefferson and Sally Hemings: the 1802 accusation, the 1998 DNA study, what Monticello now says.
-24. The newspaper war: what the founders paid editors to print about each other.
+24. The newspaper war: the jobs, subscriptions and favours the founders gave partisan editors.
 25. Hamilton and Burr: fifteen years of grievances.
 26. Weehawken, July 1804, as Hamilton's second told it.
 27. The same morning, as Burr's second told it.
 28. What the two accounts cannot both be true about.
 29. Burr on trial for treason, 1807.
-30. What is settled, what is still argued, and what the next season picks up.
+30. What is settled and what is still argued.
 
 ## Season 2: The Space Race (1957 to today)
 
@@ -160,7 +160,8 @@ YouTube ad rules for teasers naming a sitting official: unverified, check before
 ## Checks before scripting
 
 - Verify every date, name and figure above against a primary source.
-- Episode 19 of season 1 needs specific treaties chosen in research; it is a placeholder.
+- Season 1 outline was corrected against `docs/series/founding/research.md` on 12 Dec; that file
+  lists every correction and everything still unverified.
 - Episode 23 of season 1: use Monticello's published position and the 1998 study as the sources.
 - Episode 29 of season 2 involves a living person: state only what the record shows.
 - Run the title check.

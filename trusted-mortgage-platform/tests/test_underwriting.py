@@ -171,3 +171,37 @@ def test_consumer_files_are_not_underwritten_here(session, registry, company):
     loan = intake.start(session, company.id, section="consumer", actor="owner",
                         borrower={"full_name": "Sam Home", "email": "sam@example.com"})
     assert uw._loan(session, loan.id) is None
+
+
+def test_guards_on_direct_calls_and_condition_changes(session, registry, company):
+    loan = completed(session, registry, company)
+    uw, intake = registry.get("underwriting_investor"), registry.get("intake")
+    consumer = intake.start(session, company.id, section="consumer", actor="owner",
+                            borrower={"full_name": "Sam Home", "email": "sam@example.com"})
+    with pytest.raises(ValueError):
+        uw.underwrite(session, consumer, reason="test")
+    appraisal = next(c for c in uw.conditions(session, loan.id) if c.code == "appraisal")
+    uw.mark(session, appraisal, status="waived", actor="owner", note="lender waived the appraisal", now=T0)
+    with pytest.raises(ValueError):
+        uw.mark(session, appraisal, status="satisfied", actor="owner", note="again", now=T0)
+    # The lender asks for it anyway: the closed prediction reopens, counts as a hit, and the file re-runs.
+    c = uw.record_lender_condition(session, loan, code="appraisal", text="Appraisal required", actor="owner",
+                                   now=T0 + timedelta(minutes=5))
+    assert c.id == appraisal.id and c.status == "open" and c.lender_asked
+    assert uw.current_run(session, loan.id).reason == "lender condition"
+    pkg = uw.package(session, loan.id)
+    row = next(x for x in pkg["conditions"] if x["title"] == appraisal.title)
+    assert row["origin"] == "predicted" and row["lender_asked"] and row["note"] == "Appraisal required"
+
+
+def test_findings_from_old_runs_cannot_be_resolved(session, registry, company):
+    loan = completed(session, registry, company)
+    uw = registry.get("underwriting_investor")
+    from tmap.pods.underwriting.pod import Finding
+    run = uw.underwrite(session, loan, reason="test", now=T0, force=True)
+    old = Finding(run_id=run.id, loan_file_id=loan.id, key="x", severity="condition", message="m", source="s")
+    session.add(old)
+    session.flush()
+    uw.underwrite(session, loan, reason="test", now=T0, force=True)
+    with pytest.raises(ValueError):
+        uw.resolve(session, old, actor="owner", note="done")

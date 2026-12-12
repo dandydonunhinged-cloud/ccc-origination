@@ -128,9 +128,17 @@ class UnderwritingInvestorPod(Pod):
         self.on_change(session, event)
 
     # -- choosing the lender -----------------------------------------------------------------
+    @staticmethod
+    def _check_file(loan) -> None:
+        if loan.section not in SECTIONS:
+            raise ValueError("consumer files are underwritten separately")
+        if loan.status != "completed":
+            raise ValueError("the application must be completed before it is underwritten")
+
     def choose(self, session: Session, loan, *, lender_id: int, program_id: int, actor: str,
                now: datetime | None = None) -> Run | None:
         from tmap.pods.lenders.pod import Lender, Program
+        self._check_file(loan)
         program = session.get(Program, program_id)
         lender = session.get(Lender, lender_id)
         if lender is None or program is None or program.lender_id != lender.id or lender.company_id != loan.company_id:
@@ -154,6 +162,7 @@ class UnderwritingInvestorPod(Pod):
     # -- the run -----------------------------------------------------------------------------
     def underwrite(self, session: Session, loan, *, reason: str, now: datetime | None = None,
                    force: bool = False) -> Run | None:
+        self._check_file(loan)
         now = now or utcnow()
         intake, documents = self.registry.get("intake"), self.registry.get("documents")
         parties, props = intake.parties(session, loan), intake.properties(session, loan)
@@ -369,8 +378,9 @@ class UnderwritingInvestorPod(Pod):
             raise ValueError("status must be satisfied, cleared or waived")
         if not note.strip():
             raise ValueError("say what was received, or why it is waived")
-        if c.status in ("cleared", "waived"):
-            raise ValueError("this condition is already closed")
+        allowed = {"open": ("satisfied", "cleared", "waived"), "satisfied": ("cleared", "waived")}
+        if status not in allowed.get(c.status, ()):
+            raise ValueError(f"a condition that is {c.status} cannot be marked {status}")
         self._close(session, c, status, actor, now or utcnow(), note.strip())
         self._rerun(session, c.loan_file_id, "condition changed", now)
 
@@ -380,6 +390,10 @@ class UnderwritingInvestorPod(Pod):
             raise ValueError("only exceptions and conditions are resolved by a person")
         if not note.strip():
             raise ValueError("say how it was resolved")
+        if f.resolved_by:
+            raise ValueError("this finding is already resolved")
+        if not session.get(Run, f.run_id).current:
+            raise ValueError("this finding is from an earlier run; resolve the current one")
         f.resolved_by, f.resolution = actor[:320], note.strip()[:500]
         run = session.get(Run, f.run_id)
         audit(session, company_id=run.company_id, actor=actor, entity="loan_file", entity_id=f.loan_file_id,
@@ -402,8 +416,9 @@ class UnderwritingInvestorPod(Pod):
                           if c.origin == "predicted" and c.code == code and c.status != "withdrawn"), None)
         if predicted is not None:
             predicted.lender_asked = True
-            if predicted.status in ("satisfied",):
-                predicted.status = "open"  # the lender wants it again or in another form
+            if predicted.status != "open":
+                # The lender is asking, so it is open again whatever we had concluded.
+                predicted.status, predicted.closed_at, predicted.closed_by = "open", None, None
             predicted.note = text.strip()[:500]
             c = predicted
         else:
@@ -417,6 +432,7 @@ class UnderwritingInvestorPod(Pod):
                       loan.company_id)
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="lender_condition", after={"condition_id": c.id, "code": code, "predicted": not c.missed})
+        self._rerun(session, loan.id, "lender condition", now)
         return c
 
     def _rerun(self, session: Session, loan_id: int, reason: str, now) -> None:
@@ -446,7 +462,8 @@ class UnderwritingInvestorPod(Pod):
                 "findings": [{"severity": f.severity, "message": f.message, "source": f.source,
                               "resolution": f.resolution} for f in self.findings(session, run.id)],
                 "conditions": [{"title": c.title, "reason": c.reason, "stage": c.stage, "status": c.status,
-                                "what_they_want": TEXT[c.code]["what_they_want"]}
+                                "origin": c.origin, "lender_asked": c.lender_asked, "note": c.note,
+                                "what_they_want": TEXT.get(c.code, TEXT["other"])["what_they_want"]}
                                for c in self.conditions(session, loan_id) if c.status != "withdrawn"]}
 
     # -- self-checks -------------------------------------------------------------------------

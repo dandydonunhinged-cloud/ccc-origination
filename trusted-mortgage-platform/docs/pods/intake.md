@@ -38,6 +38,7 @@ Emits:
 
 - `loan.application.started`
 - `loan.application.completed`
+- `loan.application.received`
 
 ## Finds its own faults
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `disclosures` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-04-03 |
 | Layer | brain |
 | Section | consumer |
@@ -27,6 +27,7 @@ The timed disclosures and reporting consumer loans require.
 
 Consumes:
 
+- `loan.application.received`
 - `loan.application.completed`
 - `loan.priced`
 - `closing.scheduled`
@@ -46,14 +47,18 @@ Emits:
 
 - A disclosure deadline within one business day
 - A closing scheduled inside a waiting period
+- A changed circumstance not re-disclosed in time
 
 ## Corrects automatically
 
 - The closing is blocked and a task is opened
+- A task is opened for each disclosure due
 
 ## Weekly review
 
 - Regulatory updates, for review
+- Days from application to Loan Estimate
+- Tolerance cures
 
 ## Done when
 

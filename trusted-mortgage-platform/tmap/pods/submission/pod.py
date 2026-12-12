@@ -86,8 +86,6 @@ class SubmissionPod(Pod):
     # -- submitting ---------------------------------------------------------------------------
     def blockers(self, session: Session, loan) -> list[str]:
         """Why this file cannot be submitted now; empty when it can. Re-checks underwriting first."""
-        if loan.section == "consumer":
-            return ["Consumer files need the disclosures pod (Loan Estimate timing) before submission"]
         if loan.status != "completed":
             return ["The application is not completed"]
         uw = self._uw(loan)

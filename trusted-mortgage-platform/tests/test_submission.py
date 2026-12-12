@@ -137,8 +137,14 @@ def test_silent_lender_gets_one_follow_up_task(session, registry, company):
     assert task.entity_id == str(s.id)
 
 
-def test_consumer_files_wait_for_disclosures(session, registry, company):
+def test_consumer_files_are_checked_by_consumer_underwriting(session, registry, company, monkeypatch):
+    from .test_underwriting_consumer import consumer_file, prepare
     intake = registry.get("intake")
-    loan = intake.start(session, company.id, section="consumer", actor="owner",
-                        borrower={"full_name": "Sam Home", "email": "sam@example.com"})
-    assert "disclosures" in registry.get("submission").blockers(session, loan)[0]
+    started = intake.start(session, company.id, section="consumer", actor="owner",
+                           borrower={"full_name": "Sam Home", "email": "sam@example.com"})
+    assert registry.get("submission").blockers(session, started) == ["The application is not completed"]
+    loan = consumer_file(session, registry, company)
+    prepare(session, registry, company, loan, monkeypatch)
+    problems = registry.get("submission").blockers(session, loan)
+    assert problems[0] == "Underwriting decision is conditions, not ready"
+    assert any("Pay stubs and W-2s" in p for p in problems)

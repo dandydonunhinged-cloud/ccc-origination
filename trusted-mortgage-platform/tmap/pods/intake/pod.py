@@ -79,6 +79,9 @@ class LoanFile(Base):
     last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime)
     follow_up_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Consumer files: when the six facts that make an application under 12 CFR 1026.2(a)(3)(ii) were first
+    # all on file. The Loan Estimate clock starts here, whether or not the file is complete.
+    trid_application_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class Party(Base):
@@ -216,7 +219,7 @@ def deal_totals(properties: list[Property]) -> dict[str, int]:
 
 class IntakePod(Pod):
     name = "intake"
-    emits = frozenset({"loan.application.started", "loan.application.completed"})
+    emits = frozenset({"loan.application.started", "loan.application.completed", "loan.application.received"})
 
     def consumes(self):
         return {"lead.stage.changed": self.on_stage_changed}
@@ -280,6 +283,7 @@ class IntakePod(Pod):
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="add_party", after={"party_id": party.id, "role": role,
                                          "tax_id_given": bool(tax_id), "dob_given": bool(date_of_birth)})
+        self._trid_check(session, loan, now or utcnow())
         return party
 
     @staticmethod
@@ -321,6 +325,7 @@ class IntakePod(Pod):
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="update_party", after={"party_id": party.id, "fields": sorted(fields),
                                             "tax_id_given": bool(tax_id), "dob_given": bool(date_of_birth)})
+        self._trid_check(session, loan, now or utcnow())
         return party
 
     def remove_party(self, session: Session, loan: LoanFile, party: Party, *, actor: str,
@@ -368,6 +373,7 @@ class IntakePod(Pod):
         session.flush()
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="add_property", after={"property_id": prop.id, "state": prop.state})
+        self._trid_check(session, loan, now or utcnow())
         return prop
 
     def set_request(self, session: Session, loan: LoanFile, *, actor: str, purpose: str, loan_type: str,
@@ -390,7 +396,34 @@ class IntakePod(Pod):
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="set_request", before=before,
               after={"purpose": purpose, "loan_type": loan_type, "amount": loan.requested_amount_cents})
+        self._trid_check(session, loan, now or utcnow())
         return loan
+
+    def trid_facts_missing(self, session: Session, loan: LoanFile) -> list[str]:
+        """Which of the six application facts (name, income, SSN, address, value, amount) are missing."""
+        people = [p for p in self.parties(session, loan) if p.role in ("borrower", "co_borrower")]
+        props = self.properties(session, loan)
+        have = {
+            "name": any(p.full_name for p in people),
+            "income": any(p.monthly_income_cents is not None for p in people),
+            "ssn": any(p.tax_id_enc for p in people),
+            "property address": any(p.address for p in props),
+            "estimated value": any(p.purchase_price_cents or p.as_is_value_cents for p in props),
+            "loan amount": bool(loan.requested_amount_cents),
+        }
+        return [k for k, ok in have.items() if not ok]
+
+    def _trid_check(self, session: Session, loan: LoanFile, now: datetime) -> None:
+        if loan.section != "consumer" or loan.trid_application_at is not None:
+            return
+        session.flush()
+        if self.trid_facts_missing(session, loan):
+            return
+        loan.trid_application_at = now
+        audit(session, company_id=loan.company_id, actor="intake", entity="loan_file", entity_id=loan.id,
+              action="trid_application", after={"at": now.isoformat()})
+        self.emit(session, "loan.application.received", {"loan_file_id": loan.id, "received_at": now.isoformat()},
+                  loan.company_id)
 
     # -- completeness ----------------------------------------------------------
     def parties(self, session: Session, loan: LoanFile) -> list[Party]:

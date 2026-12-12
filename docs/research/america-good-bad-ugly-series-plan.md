@@ -26,6 +26,14 @@ The voice changes the tone, never the facts. Nothing is softened, left out or in
 subject, and nothing is told with contempt. Sacrifice is named specifically: who, where, what it cost.
 Open idea, not yet settled: the narrator writes to America directly, as "you", one letter per episode.
 
+## The through-line (set by Don, 12 Dec)
+
+Running under all three acts: how this nation came to be one of the most admired in history, and why.
+Hold it as a question the record answers, not a premise. To source before scripting: the US
+government's own foreign opinion surveys from the 1950s and 60s, Pew's global attitudes surveys from
+2002 on, and Gallup's surveys of where migrants want to go. Expect the record to show admiration that
+rose and fell by decade and differed sharply by region, not a steady line that broke once.
+
 Rules for every season:
 - Same events can appear in more than one act, seen from a different participant.
 - Each episode: a hook in the first three seconds, one documented event, a tease of the next.

@@ -127,7 +127,8 @@ def _limit(rule: str, actual, limit, *, at_most: bool, unit: str, margin) -> dic
 
 
 def evaluate_tier(rules: dict, lender_states: list[str], *, section: str, loan_type: str | None,
-                  fico: int | None, props: list, m: calc.DealMetrics, multi_ok_needed: bool) -> list[dict]:
+                  fico: int | None, props: list, m: calc.DealMetrics, multi_ok_needed: bool,
+                  liquid_assets: int | None = None, cash_to_close: int | None = None) -> list[dict]:
     """Every rule the tier states, checked against the file. Pure: no database."""
     out: list[dict] = []
     states = rules.get("states") or lender_states or []
@@ -185,9 +186,35 @@ def evaluate_tier(rules: dict, lender_states: list[str], *, section: str, loan_t
                          "the guideline does not say whether several properties may secure one loan" if ok is None
                          else ("several properties may secure one loan" if ok else "one property per loan only")))
     if rules.get("reserves_months"):
-        out.append(_rule("reserves", "unknown",
-                         f"{rules['reserves_months']} months of reserves are required; assets are not verified yet"))
+        need = D(str(rules["reserves_months"]))
+        if liquid_assets is None:
+            out.append(_rule("reserves", "unknown",
+                             f"{need} months of reserves are required; no bank statement is confirmed yet"))
+        elif not m.monthly_pitia:
+            out.append(_rule("reserves", "unknown", "the monthly payment is not known yet, so reserves cannot be counted"))
+        else:
+            left = liquid_assets - (cash_to_close or 0)
+            have = calc.reserves_months(max(left, 0), m.monthly_pitia)
+            basis = (f"${liquid_assets / 100:,.2f} confirmed, less ${(cash_to_close or 0) / 100:,.2f} needed to close "
+                     "(before closing costs)")
+            out.append(_rule("reserves", "pass" if have >= need else "fail",
+                             f"{have} months after closing ({basis}); {need} required"))
     return out
+
+
+class _Verified:
+    """A property with confirmed document figures laid over what the application stated."""
+    def __init__(self, prop, overrides: dict):
+        self._prop, self._over = prop, {f"{k}_cents": v for k, v in overrides.items()}
+
+    def __getattr__(self, name):
+        if name in self._over:
+            return self._over[name]
+        return getattr(self._prop, name)
+
+
+def _with_verified(prop, overrides: dict):
+    return _Verified(prop, overrides) if overrides else prop
 
 
 def _d(v) -> Decimal | None:
@@ -211,6 +238,7 @@ class PricingPod(Pod):
 
     def consumes(self):
         return {"loan.application.completed": self.on_completed,
+                "document.fact.verified": self.on_fact_verified,
                 "lenders.guideline.changed": self.on_market_changed,
                 "rates.published": self.on_market_changed}
 
@@ -233,12 +261,36 @@ class PricingPod(Pod):
         return session.get(LoanFile, loan_id)
 
     # -- the calculation ----------------------------------------------------------------
+    PRICED_FACTS = frozenset({"bank_statement"})
+
+    def on_fact_verified(self, session: Session, event) -> None:
+        """Re-price once a document that can change the answer has every fact decided."""
+        from tmap.pods.documents.rules import PROPERTY_TARGETS
+        p = event.payload
+        if p.get("code") not in self.PRICED_FACTS and (p.get("code"), p.get("fact")) not in PROPERTY_TARGETS:
+            return
+        documents = self.registry.get("documents")
+        if any(f.status == "proposed" for f in documents.facts(session, p["document_id"])):
+            return  # wait for the rest of this document
+        loan = self._loan(session, p["loan_file_id"])
+        if loan is not None and loan.status == "completed":
+            self.price(session, loan, reason="document facts confirmed")
+
+    def _verified(self, session: Session, loan) -> dict:
+        try:
+            documents = self.registry.get("documents")
+        except KeyError:
+            return {"properties": {}, "liquid_assets": None, "accounts": 0}
+        return documents.verified_figures(session, loan.id)
+
     def price(self, session: Session, loan, *, reason: str, now: datetime | None = None) -> list[PricingResult]:
         from tmap.pods.lenders.pod import Compensation, RateSheet, is_usable
         intake, lenders = self.registry.get("intake"), self.registry.get("lenders")
         now = now or utcnow()
         props = intake.properties(session, loan)
         parties = intake.parties(session, loan)
+        verified = self._verified(session, loan)
+        props = [_with_verified(p, verified["properties"].get(p.id, {})) for p in props]
         scores = [p.credit_score_estimate for p in parties if p.role in ("borrower", "co_borrower", "guarantor")]
         fico = None if not scores or None in scores else min(scores)  # the weakest score qualifies the loan
         collateral = [Collateral(owned=p.owned, purchase_price=p.purchase_price_cents, as_is_value=p.as_is_value_cents,
@@ -247,6 +299,10 @@ class PricingPod(Pod):
                                  annual_taxes=p.annual_taxes_cents, annual_insurance=p.annual_insurance_cents,
                                  monthly_hoa=p.monthly_hoa_cents) for p in props]
         types = {p.property_type for p in props if p.property_type}
+        used = sorted({f for v in verified["properties"].values() for f in v})
+        uses = sum((p.purchase_price_cents or 0) for p in props if not p.owned) + \
+            sum((p.rehab_budget_cents or 0) + (p.existing_liens_cents or 0) for p in props)
+        cash_to_close = max(0, uses - (loan.requested_amount_cents or 0))
         run_id = f"{loan.id}-{now.strftime('%Y%m%d%H%M%S%f')}"
         session.execute(update(PricingResult).where(PricingResult.loan_file_id == loan.id,
                                                     PricingResult.current.is_(True)).values(current=False))
@@ -282,7 +338,10 @@ class PricingPod(Pod):
                 m = calc.deal_metrics(m.loan, collateral, rate_pct=rate, term_months=term,
                                       interest_only=terms.interest_only)
             rules = evaluate_tier(tier.rules, lender.states or [], section=loan.section, loan_type=loan.loan_type,
-                                  fico=fico, props=props, m=m, multi_ok_needed=len(props) > 1)
+                                  fico=fico, props=props, m=m, multi_ok_needed=len(props) > 1,
+                                  liquid_assets=verified["liquid_assets"], cash_to_close=cash_to_close)
+            if used:
+                notes.append("uses figures confirmed from documents: " + ", ".join(f.replace("_", " ") for f in used))
             comp = self._compensation(session, lender.id, lender.channels, m.loan, now, Compensation, is_usable)
             r = PricingResult(company_id=loan.company_id, loan_file_id=loan.id, run_id=run_id, lender_id=lender.id,
                               program_id=program.id, tier_id=tier.id, tier_version=tier.version,

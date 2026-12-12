@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `documents` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-02-13 |
 | Layer | brain |
 | Section | shared |

@@ -184,7 +184,7 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("clickclickclose-api/routing_engine.py", "clickclickclose/qualification_engine.py"),
     ),
     PodSpec(
-        "documents", "Documents", "brain", "shared", "2027-02-13", "planned",
+        "documents", "Documents", "brain", "shared", "2027-02-13", "partial",
         "Checklist, private storage and AI document reading with human confirmation.",
         ("Checklist by loan type, borrower type and lender", "Private storage with signed links",
          "AI extraction of facts", "A person confirms each fact before it counts"),

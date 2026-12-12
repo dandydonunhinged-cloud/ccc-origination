@@ -250,3 +250,14 @@ def usage_summary(session: Session, since: datetime) -> list[dict]:
     for row in out.values():
         row["avg_ms"] = row.pop("ms") // max(row["calls"], 1)
     return sorted(out.values(), key=lambda r: (r["task"], r["provider"]))
+
+
+_default: AIRouter | None = None
+
+
+def default_router() -> AIRouter:
+    """The process-wide router, built from the environment on first use."""
+    global _default
+    if _default is None:
+        _default = AIRouter()
+    return _default

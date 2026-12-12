@@ -25,7 +25,8 @@ STAGES = {
     "new": {"contacted", "lost", "referred"},
     "contacted": {"qualified", "lost", "referred"},
     "qualified": {"application", "lost"},
-    "application": {"lost"},
+    "application": {"lost", "funded"},
+    "funded": set(),
     "referred": set(),
     "lost": {"new"},
 }
@@ -64,6 +65,8 @@ class Lead(Base):
     route: Mapped[str] = mapped_column(String(12))  # pipeline | refer_out | hold
     route_reason: Mapped[str] = mapped_column(String(200))
     stage: Mapped[str] = mapped_column(String(20), default="new")
+    outcome: Mapped[str | None] = mapped_column(String(20))       # funded | withdrawn | denied | incomplete
+    outcome_reason: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     stage_changed_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -96,7 +99,30 @@ class CrmPod(Pod):
 
     def consumes(self):
         return {"lead.captured": self.on_lead_captured, "client.opportunity": self.on_client_opportunity,
-                "partner.referral.submitted": self.on_referral}
+                "partner.referral.submitted": self.on_referral, "loan.funded": self.on_loan_funded,
+                "loan.ended": self.on_loan_ended}
+
+    def _lead_for_loan(self, session: Session, loan_file_id: int) -> "Lead | None":
+        from tmap.pods.intake.pod import LoanFile
+        loan = session.get(LoanFile, loan_file_id)
+        return session.get(Lead, loan.lead_id) if loan is not None and loan.lead_id else None
+
+    def on_loan_funded(self, session: Session, event) -> None:
+        lead = self._lead_for_loan(session, event.payload["loan_file_id"])
+        if lead is None or lead.outcome == "funded":
+            return
+        lead.outcome, lead.outcome_reason = "funded", None
+        if "funded" in STAGES.get(lead.stage, set()):
+            self.set_stage(session, lead, "funded", actor="crm", now=event.created_at)
+
+    def on_loan_ended(self, session: Session, event) -> None:
+        p = event.payload
+        lead = session.get(Lead, p["lead_id"]) if p.get("lead_id") else None
+        if lead is None or lead.outcome:
+            return
+        lead.outcome, lead.outcome_reason = p["outcome"], (p.get("reason") or "")[:500]
+        if "lost" in STAGES.get(lead.stage, set()):
+            self.set_stage(session, lead, "lost", actor="crm", now=event.created_at)
 
     def on_lead_captured(self, session: Session, event) -> None:
         p, company_id = event.payload, event.company_id
@@ -304,6 +330,20 @@ class CrmPod(Pod):
             select(band, func.count(),
                    func.sum(case((Lead.stage.in_(("qualified", "application")), 1), else_=0)))
             .where(Lead.created_at >= since).group_by(band).order_by(band)).all()
-        return [{"kind": "conversion_by_score_band", "window_days": 28,
-                 "rows": [{"band_from": int(b), "leads": c, "qualified": int(q or 0)}
-                          for b, c, q in rows]}]
+        out = [{"kind": "conversion_by_score_band", "window_days": 28,
+                "rows": [{"band_from": int(b), "leads": c, "qualified": int(q or 0)}
+                         for b, c, q in rows]}]
+        since = now - timedelta(days=90)
+        by_source = session.execute(
+            select(Lead.source, func.count(),
+                   func.sum(case((Lead.stage.in_(("application", "funded")) | Lead.outcome.is_not(None), 1),
+                                 else_=0)),
+                   func.sum(case((Lead.outcome == "funded", 1), else_=0)),
+                   func.sum(case((Lead.outcome.in_(("withdrawn", "denied", "incomplete")), 1), else_=0)))
+            .where(Lead.created_at >= since).group_by(Lead.source).order_by(Lead.source)).all()
+        out.append({"kind": "outcome_by_source", "window_days": 90,
+                    "rows": [{"source": s, "leads": n, "applications": int(a or 0), "funded": int(f or 0),
+                              "ended_unfunded": int(x or 0),
+                              "funded_pct": round(100 * int(f or 0) / n, 1) if n else 0.0}
+                             for s, n, a, f, x in by_source]})
+        return out

@@ -2,7 +2,9 @@ from datetime import date
 from decimal import Decimal as D
 
 import pytest
+from sqlalchemy import select
 
+from tmap.kernel.models import AuditLog
 from tmap.pods.disclosures import qm
 
 from .conftest import T0
@@ -120,3 +122,24 @@ def test_disclosures_pod_runs_the_tests_and_closing_honours_them(session, regist
               fees=[{"name": "Origination", "amount": "3000", "bucket": "zero"}], now=T0)
     problems = cl.date_problems(session, loan, date(2026, 12, 28), "title_office")
     assert any("High-cost" in p for p in problems)
+
+
+def test_apor_entry_refuses_bad_rates_and_duplicates_and_can_be_corrected(session, registry, company):
+    dp = registry.get("disclosures")
+    args = dict(effective_on=date(2026, 12, 7), product="fixed", term_years=30, source="FFIEC table 2026-12-07",
+                actor="owner")
+    for bad in ("NaN", "Infinity", "abc", "0", "25", "6.12345", ""):
+        with pytest.raises(ValueError):
+            dp.add_apor(session, company.id, rate_pct=bad, **args)
+    with pytest.raises(ValueError, match="whole number"):
+        dp.add_apor(session, company.id, rate_pct="6.2", **{**args, "term_years": "thirty"})
+    row = dp.add_apor(session, company.id, rate_pct="6.2000", **args)
+    assert row.rate_pct == "6.2"
+    with pytest.raises(ValueError, match="already recorded"):
+        dp.add_apor(session, company.id, rate_pct="6.3", **args)
+    with pytest.raises(ValueError, match="already recorded"):
+        dp.correct_apor(session, row, rate_pct="6.2", source="FFIEC table 2026-12-07", actor="owner")
+    dp.correct_apor(session, row, rate_pct="6.25", source="FFIEC table 2026-12-07, re-read", actor="owner")
+    assert row.rate_pct == "6.25"
+    log = session.scalars(select(AuditLog).where(AuditLog.entity == "apor", AuditLog.action == "correct")).one()
+    assert log.before == {"rate": "6.2"} and log.after == {"rate": "6.25"}

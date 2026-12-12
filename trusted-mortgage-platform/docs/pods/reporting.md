@@ -31,6 +31,7 @@ Consumes:
 - `loan.application.started`
 - `loan.closed`
 - `loan.funded`
+- `loan.ended`
 
 ## Pod after
 

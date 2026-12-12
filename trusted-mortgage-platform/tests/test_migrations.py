@@ -43,6 +43,18 @@ def test_a_database_made_before_migrations_is_adopted(tmp_path):
         assert c.execute(sa.text("select name from companies where slug='old'")).scalar() == "Old Data"
 
 
+def test_a_database_from_an_older_release_is_stamped_there_and_upgraded(tmp_path):
+    from alembic import command
+    engine = file_engine(tmp_path)
+    scratch_cfg = migrate._config(engine)
+    command.upgrade(scratch_cfg, "0001_baseline")
+    with engine.begin() as c:
+        c.execute(sa.text("drop table alembic_version"))  # as if made before migrations, at the first release
+    assert migrate.current(engine) is None
+    bootstrap.init_db(engine)
+    assert migrate.current(engine) == migrate.head() and migrate.differences(engine) == []
+
+
 def test_an_unknown_database_is_refused_rather_than_guessed(tmp_path):
     engine = file_engine(tmp_path)
     with engine.begin() as c:

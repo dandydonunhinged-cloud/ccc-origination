@@ -22,25 +22,31 @@ Turns a qualified lead into a loan file.
 ## Pod before
 
 - `crm`
+- `funding`
 
 Consumes:
 
 - `lead.stage.changed`
+- `loan.funded`
 
 ## Pod after
 
+- `closing`
+- `crm`
 - `disclosures`
 - `documents`
 - `partners`
 - `portal`
 - `pricing`
 - `reporting`
+- `submission`
 
 Emits:
 
 - `loan.application.started`
 - `loan.application.completed`
 - `loan.application.received`
+- `loan.ended`
 
 ## Finds its own faults
 

@@ -33,6 +33,8 @@ Consumes:
 ## Pod after
 
 - `comp`
+- `crm`
+- `intake`
 - `partners`
 - `postclose`
 - `reporting`

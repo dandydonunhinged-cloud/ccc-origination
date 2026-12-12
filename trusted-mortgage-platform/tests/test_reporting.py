@@ -65,14 +65,18 @@ def test_a_denial_needs_reasons_and_the_export_codes_it(session, registry, compa
         rp.record_action(session, loan, action=3, action_date=date(2026, 12, 20), actor="owner")
     with pytest.raises(ValueError, match="only for a denial"):
         rp.record_action(session, loan, action=4, action_date=date(2026, 12, 20), actor="owner", denial_reasons=[1])
+    with pytest.raises(ValueError, match="describe the 'other'"):
+        rp.record_action(session, loan, action=3, action_date=date(2026, 12, 20), actor="owner",
+                         denial_reasons=[1, 9])
     rec = rp.record_action(session, loan, action=3, action_date=date(2026, 12, 20), actor="owner",
-                           denial_reasons=[1, 3])
-    assert rec.status == "reportable"
+                           denial_reasons=[1, 3, 9], note="Property is outside our lending area")
+    assert rec.status == "reportable" and rec.denial_other == "Property is outside our lending area"
     out = rp.export(session, company.id, 2026).splitlines()
     assert len(out) == 2
     row = dict(zip(out[0].split(","), out[1].split(",")))
     assert row["action_taken"] == "3" and row["loan_purpose"] == "1" and row["occupancy"] == "1"
-    assert row["applicant_race"] == "3" and row["co_applicant_ethnicity"] == "4" and row["denial_reasons"] == "1;3"
+    assert row["applicant_race"] == "3" and row["co_applicant_ethnicity"] == "4" and row["denial_reasons"] == "1;3;9"
+    assert row["denial_other"] == "Property is outside our lending area"
     assert rp.export(session, company.id, 2027).count("\n") == 1
 
 

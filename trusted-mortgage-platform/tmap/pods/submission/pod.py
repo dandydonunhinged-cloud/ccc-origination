@@ -23,6 +23,7 @@ from tmap.kernel.pod import Check, CheckResult, Pod
 
 DEFAULT_TURN_TIME_HOURS = 48
 ACTIVE = ("submitted", "in_review", "approved", "suspended")
+OPEN = (*ACTIVE, "clear_to_close")  # still live at the lender, so it can be withdrawn
 CHANNELS = ("lender_portal", "email", "api")
 RESPONSES = ("in_review", "approved", "suspended", "declined")
 
@@ -66,7 +67,18 @@ class SubmissionPod(Pod):
     emits = frozenset({"loan.submitted", "lender.condition.received", "loan.cleared_to_close"})
 
     def consumes(self):
-        return {"loan.package.ready": self.on_package_ready}
+        return {"loan.package.ready": self.on_package_ready, "loan.ended": self.on_loan_ended}
+
+    def on_loan_ended(self, session: Session, event) -> None:
+        sub = session.scalar(select(Submission).where(Submission.loan_file_id == event.payload["loan_file_id"],
+                                                      Submission.status.in_(OPEN)))
+        if sub is not None:
+            self.withdraw(session, sub, actor="submission", now=event.created_at,
+                          reason=f"Loan file {event.payload['outcome']}: {event.payload.get('reason') or ''}".strip())
+            session.add(Task(company_id=event.company_id, pod=self.name, kind="tell_lender_withdrawn",
+                             title=f"Tell the lender that loan file {event.payload['loan_file_id']} is "
+                                   f"{event.payload['outcome']} so they close their file",
+                             entity="loan_file", entity_id=str(event.payload["loan_file_id"]), due_at=event.created_at))
 
     def on_package_ready(self, session: Session, event) -> None:
         p = event.payload
@@ -221,7 +233,7 @@ class SubmissionPod(Pod):
 
     def withdraw(self, session: Session, sub: Submission, *, actor: str, reason: str,
                  now: datetime | None = None) -> None:
-        if sub.status not in ACTIVE:
+        if sub.status not in OPEN:
             raise ValueError(f"the submission is {sub.status}")
         if not reason.strip():
             raise ValueError("say why it is withdrawn")

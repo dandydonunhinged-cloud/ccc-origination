@@ -26,12 +26,14 @@ Closing details through recording.
 ## Pod before
 
 - `disclosures`
+- `intake`
 - `submission`
 
 Consumes:
 
 - `loan.cleared_to_close`
 - `disclosure.clock.cleared`
+- `loan.ended`
 
 ## Pod after
 

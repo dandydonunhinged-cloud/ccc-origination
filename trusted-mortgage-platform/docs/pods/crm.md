@@ -24,6 +24,8 @@ Contacts, leads, scoring, routing and follow-up tasks.
 ## Pod before
 
 - `capture`
+- `funding`
+- `intake`
 - `outreach`
 - `partners`
 - `portal`
@@ -38,6 +40,8 @@ Consumes:
 - `partner.referral.submitted`
 - `borrower.message.sent`
 - `client.opportunity`
+- `loan.ended`
+- `loan.funded`
 
 ## Pod after
 

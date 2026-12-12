@@ -25,6 +25,10 @@ from tmap.kernel.pod import Check, CheckResult, Pod
 FOLLOW_UP_AFTER = timedelta(days=2)
 MAX_CENTS = 100_000_000_000_00  # $100 billion: far above any real loan, well inside a 64-bit column
 SECTIONS = ("investor", "commercial", "consumer")
+# How a file that did not fund ends. Each maps to the HMDA action it implies.
+OUTCOMES = {"withdrawn": "The borrower withdrew", "denied": "The credit was denied",
+            "incomplete": "Closed because the file was incomplete"}
+FINISHED = ("funded", *OUTCOMES)
 PURPOSES = ("purchase", "refinance", "cash_out", "construction")
 LOAN_TYPES = {  # loan type -> section
     "dscr": "investor", "fix_flip": "investor", "bridge": "investor", "blanket": "investor",
@@ -72,13 +76,15 @@ class LoanFile(Base):
     requested_amount_cents: Mapped[int | None] = mapped_column(Integer)
     cash_out_cents: Mapped[int | None] = mapped_column(Integer)
     term_months: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(12), default="started", index=True)  # started|completed|withdrawn
+    status: Mapped[str] = mapped_column(String(12), default="started", index=True)  # started|completed|funded|<OUTCOMES>
     step: Mapped[str] = mapped_column(String(12), default="parties")
     notes: Mapped[str | None] = mapped_column(String(4000))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime)
     follow_up_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    end_reason: Mapped[str | None] = mapped_column(String(500))
     # Consumer files: when the six facts that make an application under 12 CFR 1026.2(a)(3)(ii) were first
     # all on file. The Loan Estimate clock starts here, whether or not the file is complete.
     trid_application_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
@@ -219,10 +225,44 @@ def deal_totals(properties: list[Property]) -> dict[str, int]:
 
 class IntakePod(Pod):
     name = "intake"
-    emits = frozenset({"loan.application.started", "loan.application.completed", "loan.application.received"})
+    emits = frozenset({"loan.application.started", "loan.application.completed", "loan.application.received",
+                       "loan.ended"})
 
     def consumes(self):
-        return {"lead.stage.changed": self.on_stage_changed}
+        return {"lead.stage.changed": self.on_stage_changed, "loan.funded": self.on_funded}
+
+    def on_funded(self, session: Session, event) -> None:
+        loan = session.get(LoanFile, event.payload["loan_file_id"])
+        if loan is None or loan.status == "funded":
+            return
+        loan.status, loan.ended_at, loan.follow_up_at = "funded", event.created_at, None
+        audit(session, company_id=loan.company_id, actor="intake", entity="loan_file", entity_id=loan.id,
+              action="funded")
+
+    def end_file(self, session: Session, loan: "LoanFile", *, outcome: str, reason: str, actor: str,
+                 now: datetime | None = None) -> "LoanFile":
+        """Close a file that will not fund. Every pod that holds part of it hears `loan.ended` and winds down."""
+        if outcome not in OUTCOMES:
+            raise ValueError("choose withdrawn, denied or incomplete")
+        if loan.status in FINISHED:
+            raise ValueError(f"the file is already {loan.status}")
+        if len(reason.strip()) < 5:
+            raise ValueError("say why the file ended (five characters or more)")
+        closing = self.registry.get("closing").get(session, loan.id) if self.registry else None
+        if closing is not None and closing.status == "closed":
+            raise ValueError("the loan has closed; a cancellation after closing is a rescission, recorded in funding")
+        now = now or utcnow()
+        loan.status, loan.ended_at, loan.end_reason = outcome, now, reason.strip()[:500]
+        loan.last_activity_at, loan.follow_up_at = now, None
+        for task in session.scalars(select(Task).where(Task.company_id == loan.company_id, Task.entity == "loan_file",
+                                                       Task.entity_id == str(loan.id), Task.done_at.is_(None))):
+            task.done_at = now  # work on a file that has ended is no longer due
+        audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
+              action="ended", after={"outcome": outcome})
+        self.emit(session, "loan.ended", {"loan_file_id": loan.id, "lead_id": loan.lead_id, "section": loan.section,
+                                          "outcome": outcome, "reason": loan.end_reason,
+                                          "ended_on": now.date().isoformat()}, loan.company_id)
+        return loan
 
     # -- starting a file -----------------------------------------------------
     def on_stage_changed(self, session: Session, event) -> None:

@@ -64,6 +64,7 @@ class HmdaRecord(Base):
     action: Mapped[int | None] = mapped_column(Integer)
     action_date: Mapped[date | None] = mapped_column()
     denial_reasons: Mapped[Any] = mapped_column(JSON, default=list)
+    denial_other: Mapped[str | None] = mapped_column(String(255))  # the free text HMDA requires for reason 9
     closed_on: Mapped[date | None] = mapped_column()
     purchaser_type: Mapped[int | None] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -108,7 +109,42 @@ class ReportingPod(Pod):
 
     def consumes(self):
         return {"loan.application.started": self.on_started, "loan.closed": self.on_closed,
-                "loan.funded": self.on_funded}
+                "loan.funded": self.on_funded, "loan.ended": self.on_ended}
+
+    # The HMDA action each way a file can end without funding.
+    ENDED_ACTION = {"withdrawn": 4, "incomplete": 5, "denied": 3}
+
+    def on_ended(self, session: Session, event) -> None:
+        """Record what can be decided by rule; hand a person what cannot.
+
+        A file withdrawn or closed as incomplete before any lender saw it was decided here, so the action is
+        recorded. Once a lender was involved, who reports it depends on who would have made the decision, so a
+        person records it. A denial always needs its reasons from a person, and starts the adverse action clock.
+        """
+        from tmap.pods.intake.pod import LoanFile
+        p = event.payload
+        loan = session.get(LoanFile, p["loan_file_id"])
+        rec = self.get(session, loan.id) or self._ensure(session, loan)
+        if rec.action is not None:
+            return
+        ended_on = date.fromisoformat(p["ended_on"])
+        action = self.ENDED_ACTION[p["outcome"]]
+        from tmap.pods.submission.pod import Submission
+        submitted = session.scalar(select(Submission.id).where(Submission.loan_file_id == loan.id).limit(1))
+        if action in (4, 5) and not submitted:
+            self.record_action(session, loan, action=action, action_date=max(ended_on, rec.application_date),
+                               actor="reporting", note=p.get("reason") or "")
+            return
+        name = {3: "denied", 4: "withdrawn", 5: "closed for incompleteness"}[action]
+        self._task(session, rec, "hmda_action", f"Record the HMDA action for this {name} file"
+                   + (" with its denial reasons" if action == 3 else " and whether we or the lender decided it"),
+                   loan.ended_at or event.created_at)
+        if action == 3:
+            session.add(Task(company_id=loan.company_id, pod=self.name, kind="adverse_action_notice",
+                             title="Send the adverse action notice (Regulation B: within 30 days of the decision), "
+                                   "with the principal reasons and the ECOA notice",
+                             entity="loan_file", entity_id=str(loan.id),
+                             due_at=(loan.ended_at or event.created_at) + timedelta(days=30)))
 
     def get(self, session: Session, loan_id: int) -> HmdaRecord | None:
         return session.get(HmdaRecord, loan_id)
@@ -183,6 +219,7 @@ class ReportingPod(Pod):
         elif reasons:
             raise ValueError("denial reasons are given only for a denial")
         rec.action, rec.action_date, rec.denial_reasons = action, action_date, reasons
+        rec.denial_other = note.strip()[:255] if 9 in reasons else None
         outside = self._dwelling_purpose(session, loan)
         if outside:
             rec.status, rec.reason = "not_reportable", outside
@@ -208,7 +245,7 @@ class ReportingPod(Pod):
             raise ValueError("demographics are recorded for the borrower and co-borrower only")
         eth = _codes(ethnicity, ETHNICITY, "Ethnicity", 5)
         rac = _codes(race, RACE, "Race", 5)
-        sx = _codes(sex, SEX, "Sex", 1 if 6 not in (sex or []) else 1)
+        sx = _codes(sex, SEX, "Sex", 1)  # one code; 6 already means "selected both male and female"
         for what, codes in (("ethnicity", eth), ("race", rac), ("sex", sx)):
             if NOT_PROVIDED[what] in codes and len(codes) > 1:
                 raise ValueError(f"{what.title()}: 'not provided' cannot be combined with another answer")
@@ -261,7 +298,7 @@ class ReportingPod(Pod):
         w.writerow(["loan_file_id", "application_date", "loan_type", "loan_purpose", "occupancy", "loan_amount",
                     "action_taken", "action_taken_date", "state", "zip", "units", "applicant_ethnicity",
                     "applicant_race", "applicant_sex", "co_applicant_ethnicity", "co_applicant_race",
-                    "co_applicant_sex", "denial_reasons", "business_purpose"])
+                    "co_applicant_sex", "denial_reasons", "denial_other", "business_purpose"])
         rows = session.scalars(select(HmdaRecord).where(HmdaRecord.company_id == company_id,
                                                         HmdaRecord.status == "reportable")).all()
         intake = self.registry.get("intake")
@@ -287,7 +324,7 @@ class ReportingPod(Pod):
                         (loan.requested_amount_cents or 0) // 100, rec.action, rec.action_date.isoformat(),
                         prop.state if prop else "", prop.zip if prop else "", prop.units if prop else "",
                         *cols(0), *cols(1), ";".join(map(str, rec.denial_reasons or [])) or "10",
-                        2 if loan.section == "consumer" else 1])
+                        rec.denial_other or "", 2 if loan.section == "consumer" else 1])
         return buf.getvalue()
 
     # -- self-checks ------------------------------------------------------------------------------
@@ -298,7 +335,8 @@ class ReportingPod(Pod):
         out = []
         for rec in rows:
             loan = session.get(LoanFile, rec.loan_file_id)
-            if loan.status == "withdrawn" and loan.last_activity_at.date() <= today - timedelta(days=FINAL_AFTER_DAYS):
+            if loan.status in ("withdrawn", "denied", "incomplete") and \
+                    loan.last_activity_at.date() <= today - timedelta(days=FINAL_AFTER_DAYS):
                 out.append(rec)
         return out
 
@@ -314,7 +352,7 @@ class ReportingPod(Pod):
     def checks(self) -> list[Check]:
         def undecided(session, now):
             n = len(self._undecided(session, now.date()))
-            return CheckResult(n == 0, f"{n} withdrawn file(s) with no HMDA action recorded")
+            return CheckResult(n == 0, f"{n} ended file(s) with no HMDA action recorded")
 
         def undecided_tasks(session, now):
             for rec in self._undecided(session, now.date()):

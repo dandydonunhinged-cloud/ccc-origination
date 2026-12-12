@@ -291,25 +291,55 @@ class DisclosuresPod(Pod):
         return {r.key: r.amount_cents for r in session.scalars(select(RegThreshold).where(
             RegThreshold.company_id == company_id, RegThreshold.year == year))}
 
+    @staticmethod
+    def _apor_rate(rate_pct) -> str:
+        from decimal import Decimal, InvalidOperation
+        try:
+            rate = Decimal(str(rate_pct).strip())
+        except (InvalidOperation, ValueError):
+            raise ValueError("the rate is not a number") from None
+        if not rate.is_finite() or not (Decimal(0) < rate < Decimal(25)):
+            raise ValueError("the rate must be between 0 and 25 percent")
+        if rate != rate.quantize(Decimal("0.0001")):
+            raise ValueError("the FFIEC publishes rates to at most four decimals")
+        return str(rate.quantize(Decimal("0.0001")).normalize())
+
     def add_apor(self, session: Session, company_id: int, *, effective_on: date, product: str, term_years: int,
                  rate_pct, source: str, actor: str) -> Apor:
-        from decimal import Decimal, InvalidOperation
         if product not in ("fixed", "variable"):
             raise ValueError("product is fixed or variable")
-        if not 1 <= int(term_years) <= 50:
-            raise ValueError("term is 1 to 50 years")
         try:
-            rate = Decimal(str(rate_pct))
-        except InvalidOperation:
-            raise ValueError("the rate is not a number") from None
-        if not (Decimal(0) < rate < Decimal(25)):
-            raise ValueError("the rate is out of range")
-        if not source.strip():
-            raise ValueError("name the source (the FFIEC rate spread table)")
-        row = Apor(company_id=company_id, effective_on=effective_on, product=product, term_years=int(term_years),
-                   rate_pct=str(rate), source=source.strip()[:300], entered_by=actor[:320])
+            term = int(term_years)
+        except (TypeError, ValueError):
+            raise ValueError("the term is a whole number of years") from None
+        if not 1 <= term <= 50:
+            raise ValueError("term is 1 to 50 years")
+        rate = self._apor_rate(rate_pct)
+        if len(source.strip()) < 10:
+            raise ValueError("name the source (the FFIEC rate spread table and its date)")
+        if session.scalar(select(Apor.id).where(Apor.company_id == company_id, Apor.effective_on == effective_on,
+                                                Apor.product == product, Apor.term_years == term)):
+            raise ValueError("a rate for that week, product and term is already recorded; correct it instead")
+        row = Apor(company_id=company_id, effective_on=effective_on, product=product, term_years=term,
+                   rate_pct=rate, source=source.strip()[:300], entered_by=actor[:320])
         session.add(row)
         session.flush()
+        audit(session, company_id=company_id, actor=actor, entity="apor", entity_id=row.id, action="add",
+              after={"effective_on": effective_on.isoformat(), "product": product, "term_years": term, "rate": rate})
+        return row
+
+    def correct_apor(self, session: Session, row: Apor, *, rate_pct, source: str, actor: str) -> Apor:
+        """Fix a mistyped rate. The old value stays in the audit log. Price tests are worked out live, so every
+        open file uses the corrected rate the next time it is checked."""
+        rate = self._apor_rate(rate_pct)
+        if len(source.strip()) < 10:
+            raise ValueError("say where the corrected rate comes from")
+        before = row.rate_pct
+        if rate == before:
+            raise ValueError("that is the rate already recorded")
+        row.rate_pct, row.source, row.entered_by = rate, source.strip()[:300], actor[:320]
+        audit(session, company_id=row.company_id, actor=actor, entity="apor", entity_id=row.id, action="correct",
+              before={"rate": before}, after={"rate": rate})
         return row
 
     def apor_for(self, session: Session, company_id: int, *, rate_set_on: date, product: str,

@@ -22,6 +22,7 @@ Sends the package and tracks the lender through to clear to close.
 ## Pod before
 
 - `disclosures`
+- `intake`
 - `underwriting_consumer`
 - `underwriting_investor`
 
@@ -29,6 +30,7 @@ Consumes:
 
 - `loan.package.ready`
 - `disclosure.clock.cleared`
+- `loan.ended`
 
 ## Pod after
 

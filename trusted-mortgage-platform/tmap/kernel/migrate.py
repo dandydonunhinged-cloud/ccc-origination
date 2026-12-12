@@ -130,20 +130,45 @@ def upgrade(engine, revision: str = "head") -> None:
 
 
 def _adopt(engine) -> None:
-    """A database built before migrations: stamp it at the baseline if it matches."""
+    """A database built without migrations: find the version whose schema it matches exactly and stamp it.
+
+    Newest first, so a database made from the current models is stamped at the head and one made from an older
+    release at that release. A database that matches no version is refused: guessing could lose data.
+    """
     script = ScriptDirectory.from_config(_config())
-    base = script.get_base()
-    # Build the baseline schema in a scratch database and compare table by table.
-    scratch = sa.create_engine("sqlite://")
-    command.upgrade(_config(scratch), base)
-    want = _shape(scratch)
     have = _shape(engine)
-    missing = {t: c for t, c in want.items() if t not in have or not c <= have[t]}
-    if missing:
-        detail = "; ".join(f"{t}: missing {sorted(c - have.get(t, set()))}" for t, c in sorted(missing.items()))
-        raise SchemaMismatch("this database was not made by a known version of the platform, so it will not be "
-                             "upgraded automatically. Differences from the first migration: " + detail)
-    command.stamp(_config(engine), base)
+    closest, closest_gap = None, None
+    for rev in script.walk_revisions():  # head first
+        scratch = sa.create_engine("sqlite://")
+        command.upgrade(_config(scratch), rev.revision)
+        want = _shape(scratch)
+        scratch.dispose()
+        if want == have:
+            command.stamp(_config(engine), rev.revision)
+            return
+        gap = _gap(want, have)
+        if closest_gap is None or len(gap) < len(closest_gap):
+            closest, closest_gap = rev.revision, gap
+    raise SchemaMismatch("this database was not made by a known version of the platform, so it will not be "
+                         f"upgraded automatically. Closest version {closest} differs: " + "; ".join(closest_gap))
+
+
+def _gap(want: dict[str, set[str]], have: dict[str, set[str]]) -> list[str]:
+    out = []
+    for table in sorted(set(want) | set(have)):
+        w, h = want.get(table), have.get(table)
+        if h is None:
+            out.append(f"{table}: missing")
+        elif w is None:
+            out.append(f"{table}: not expected")
+        elif w != h:
+            parts = []
+            if w - h:
+                parts.append(f"missing {sorted(w - h)}")
+            if h - w:
+                parts.append(f"unexpected {sorted(h - w)}")
+            out.append(f"{table}: " + ", ".join(parts))
+    return out
 
 
 def _shape(engine) -> dict[str, set[str]]:

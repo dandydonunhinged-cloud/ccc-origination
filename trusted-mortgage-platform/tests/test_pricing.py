@@ -47,10 +47,19 @@ def lender_program(session, registry, company, rules=RULES, sheet=SHEET, bps=100
 
 
 def reference_file(session, registry, company, fico=720):
+    """The three-property reference deal. If a web lead has already opened an empty file (the lifecycle
+    rehearsal), that file is used, so the whole chain runs from the lead."""
+    from tmap.pods.intake.pod import LoanFile
     intake = registry.get("intake")
-    loan = intake.start(session, company.id, section="investor", actor="owner",
-                        borrower={"full_name": "Pat Example", "email": "pat@example.com", "phone": "2145550100",
-                                  "credit_score_estimate": fico})
+    loan = session.scalars(select(LoanFile).where(LoanFile.company_id == company.id, LoanFile.lead_id.is_not(None),
+                                                  LoanFile.status == "started")).first()
+    if loan is not None and not intake.properties(session, loan):
+        borrower = next(p for p in intake.parties(session, loan) if p.role == "borrower")
+        borrower.credit_score_estimate = fico
+    else:
+        loan = intake.start(session, company.id, section="investor", actor="owner",
+                            borrower={"full_name": "Pat Example", "email": "pat@example.com", "phone": "2145550100",
+                                      "credit_score_estimate": fico})
     common = dict(state="TX", property_type="sfr", occupancy="investment", actor="owner")
     intake.add_property(session, loan, address="1 Buy St", purchase_price=180_000, as_is_value=180_000,
                         rehab_budget=40_000, after_repair_value=275_000, **common)

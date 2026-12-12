@@ -104,7 +104,16 @@ class ClosingPod(Pod):
     emits = frozenset({"closing.scheduled", "loan.closed"})
 
     def consumes(self):
-        return {"loan.cleared_to_close": self.on_ctc, "disclosure.clock.cleared": self.on_clock}
+        return {"loan.cleared_to_close": self.on_ctc, "disclosure.clock.cleared": self.on_clock,
+                "loan.ended": self.on_loan_ended}
+
+    def on_loan_ended(self, session: Session, event) -> None:
+        c = self.get(session, event.payload["loan_file_id"])
+        if c is None or c.status in ("closed", "cancelled"):
+            return
+        from tmap.pods.intake.pod import LoanFile
+        self.cancel(session, session.get(LoanFile, c.loan_file_id), actor="closing", now=event.created_at,
+                    reason=f"Loan file {event.payload['outcome']}")
 
     # -- setup -------------------------------------------------------------------------------
     def get(self, session: Session, loan_id: int) -> Closing | None:

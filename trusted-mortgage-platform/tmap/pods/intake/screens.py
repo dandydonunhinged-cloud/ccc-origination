@@ -384,6 +384,8 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
             body += back_link(f"/admin/loans/{loan.id}/disclosures", "Disclosures for this file")
         body += back_link(f"/admin/loans/{loan.id}/closing", "Closing for this file")
         body += back_link(f"/admin/loans/{loan.id}/funding", "Funding for this file")
+        body += back_link(f"/admin/loans/{loan.id}/compensation", "Compensation")
+        body += back_link(f"/admin/loans/{loan.id}/after-closing", "After closing")
         if loan.lead_id is not None:
             body += back_link(f"/admin/leads/{loan.lead_id}", "The lead this file came from")
         facts = [("Section", loan.section), ("Status", loan.status), ("Step", loan.step),

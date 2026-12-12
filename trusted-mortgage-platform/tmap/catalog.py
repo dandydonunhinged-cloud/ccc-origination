@@ -297,9 +297,11 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("clickclickclose/mini_corr_integration.py",),
     ),
     PodSpec(
-        "comp", "Compensation ledger", "memory+nervous", "shared", "2027-04-24", "planned",
+        "comp", "Compensation ledger", "memory+nervous", "shared", "2027-04-24", "partial",
         "Expected against received compensation, reconciled per loan.",
-        ("Expected compensation by channel", "Received payments", "Reconciliation"),
+        ("Expected compensation by channel from the lender's verified schedule", "Gain on sale for own-name loans",
+         "Received payments and reversals in an append-only ledger", "Reconciliation within a dollar",
+         "Differences accepted only by a person with a reason"),
         consumes=("loan.funded", "loan.sold"),
         emits=("comp.reconciled",),
         checks=("Funded loans unpaid past 30 days", "Received amount differs from expected"),

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `comp` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-04-24 |
 | Layer | memory+nervous |
 | Section | shared |
@@ -14,9 +14,11 @@ Expected against received compensation, reconciled per loan.
 
 ## Scope
 
-- Expected compensation by channel
-- Received payments
-- Reconciliation
+- Expected compensation by channel from the lender's verified schedule
+- Gain on sale for own-name loans
+- Received payments and reversals in an append-only ledger
+- Reconciliation within a dollar
+- Differences accepted only by a person with a reason
 
 ## Pod before
 

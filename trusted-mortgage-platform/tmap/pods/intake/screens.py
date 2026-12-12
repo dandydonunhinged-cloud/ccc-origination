@@ -27,9 +27,14 @@ from tmap.kernel.db import utcnow
 from tmap.pods.access.routes import COOKIE
 from tmap.pods.access.screens import (MAX_BODY, Ctx, Raw, _first, back_link, button_form, e, redirect, shell,
                                       stamp, table, to_id)
-from tmap.pods.intake.pod import MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, cents, deal_totals
+from tmap.pods.intake.pod import MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, Property, cents, deal_totals
+
+class Missing(Exception):
+    """The named row does not exist on this file."""
+
 
 MESSAGES = {
+    "party_edit": "Party updated.", "party_removed": "Party removed.", "property_removed": "Property removed.",
     "party": "Party added.", "property": "Property added.", "request": "Loan request saved.",
     "complete": "The file is marked complete.", "reopen": "The file is open for changes again.",
 }
@@ -108,11 +113,11 @@ def money_field(form: dict, key: str, label: str) -> str | None:
     return value
 
 
-def parse_party(form: dict) -> dict:
-    role = choice_field(form, "role", "Role", PARTY_ROLES, required=True)
+def parse_party(form: dict, edit: bool = False) -> dict:
+    """Fields for the pod. On an edit only the fields the user filled in come back, so a blank box never
+    wipes what is on file (the role is not editable)."""
     fields: dict = {
-        "role": role,
-        "full_name": text_field(form, "full_name", "Name", 200, required=True),
+        "full_name": text_field(form, "full_name", "Name", 200, required=not edit),
         "email": text_field(form, "email", "Email", 320),
         "phone": text_field(form, "phone", "Phone", 20),
         "entity_type": choice_field(form, "entity_type", "Entity type", ENTITY_TYPES),
@@ -141,6 +146,9 @@ def parse_party(form: dict) -> dict:
         except ValueError:
             raise ValueError("Date of birth must be a real date written year-month-day.") from None
     fields["date_of_birth"] = dob or None
+    if edit:
+        return {k: v for k, v in fields.items() if v is not None and v != {}}
+    fields["role"] = choice_field(form, "role", "Role", PARTY_ROLES, required=True)
     return fields
 
 
@@ -194,8 +202,8 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         return shell("Not allowed", f"<p>{e(text)}</p>" + back_link("/admin", "Back to the dashboard"),
                      ctx, status=403)
 
-    def not_found(ctx: Ctx) -> HTMLResponse:
-        return shell("Not found", '<p class="err" role="alert">No such loan file.</p>'
+    def not_found(ctx: Ctx, what: str = "loan file") -> HTMLResponse:
+        return shell("Not found", f'<p class="err" role="alert">No such {e(what)}.</p>'
                      + back_link("/admin/loans", "All loan files"), ctx, "Loans", 404)
 
     async def read_form(request: Request, limit: int) -> dict[str, str]:
@@ -279,6 +287,33 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
                  f"SSN/EIN ending {p.tax_id_last4}" if p.tax_id_last4 else "No SSN/EIN",
                  "Date of birth on file" if p.date_of_birth_enc else "No date of birth",
                  p.credit_score_estimate, dollars(p.monthly_income_cents)] for p in parties]
+
+    def edit_party_form(ctx: Ctx, loan: LoanFile, p: Party) -> str:
+        """Prefilled with non-sensitive facts only. The identifier boxes are always empty."""
+        emp = p.employment if isinstance(p.employment, dict) else {}
+        income = dollars(p.monthly_income_cents).lstrip("$")
+        score = e(p.credit_score_estimate)
+        pct = e(p.ownership_pct)
+        return f"""<details><summary>Edit {e(p.role)}: {e(p.full_name)}</summary>
+<form class="box" method="post" action="/admin/loans/{loan.id}/party/{p.id}/edit" autocomplete="off">{ctx.csrf()}
+<p class="hint">Empty boxes keep what is on file.</p>
+<label>Name<input name="full_name" maxlength="200" value="{e(p.full_name)}"></label>
+<label>Email<input name="email" type="email" maxlength="320" value="{e(p.email)}"></label>
+<label>Phone<input name="phone" maxlength="20" value="{e(p.phone)}"></label>
+<label>Entity type<select name="entity_type">{options(ENTITY_TYPES, p.entity_type, blank=True)}</select></label>
+<label>Entity state<input name="entity_state" maxlength="2" value="{e(p.entity_state)}"></label>
+<label>Ownership of the entity, percent<input name="ownership_pct" inputmode="numeric" maxlength="3" value="{pct}"></label>
+<label>SSN (person) or EIN (entity)<span class="hint">Leave blank to keep the one on file{e(f" (ending {p.tax_id_last4})" if p.tax_id_last4 else "")}.</span>
+<input name="tax_id" inputmode="numeric" maxlength="11" autocomplete="off" value=""></label>
+<label>Date of birth<span class="hint">Leave blank to keep the one on file.</span>
+<input name="date_of_birth" type="date" autocomplete="off" value=""></label>
+<label>Credit score estimate<input name="credit_score_estimate" inputmode="numeric" maxlength="3" value="{score}"></label>
+<label>Citizenship<select name="citizenship">{options(CITIZENSHIP, p.citizenship, blank=True)}</select></label>
+<label>Monthly income<input name="monthly_income" inputmode="decimal" maxlength="24" value="{e(income)}"></label>
+<label>Employer<input name="employer" maxlength="200" value="{e(emp.get("employer"))}"></label>
+<label>Employment type<input name="employment_type" maxlength="40" value="{e(emp.get("type"))}"></label>
+<button>Save changes</button></form>
+{button_form(ctx, f"/admin/loans/{loan.id}/party/{p.id}/remove", f"Remove {p.full_name}")}</details>"""
 
     def party_form(ctx: Ctx, loan: LoanFile) -> str:
         return f"""<details><summary>Add a party</summary>
@@ -376,6 +411,9 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         if ctx.can("leads.write"):
             body += "<h2>Change this file</h2>"
             if loan.status == "started":
+                body += "<h3>Edit or remove</h3>" + "".join(edit_party_form(ctx, loan, p) for p in parties)
+                body += "".join(button_form(ctx, f"/admin/loans/{loan.id}/property/{p.id}/remove",
+                                            f"Remove property: {p.address or p.id}") for p in props)
                 body += party_form(ctx, loan) + property_form(ctx, loan) + request_form(ctx, loan)
                 body += button_form(ctx, f"/admin/loans/{loan.id}/complete", "Mark complete")
             else:
@@ -396,11 +434,45 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         loan_id = loan.id
         try:
             action(loan)
+        except Missing as gone:
+            return not_found(ctx, str(gone))
         except ValueError as exc:
             ctx.s.rollback()  # the pod may have touched the file before it refused
             return loan_page(ctx, request, loan_id, scrub(str(exc), form), 400)
         finish(ctx.s)
         return redirect(f"/admin/loans/{loan_id}?msg={message}")
+
+    def on_file(ctx: Ctx, model, raw_id: str, loan: LoanFile, what: str):
+        """A party or property of this file, else Missing (404): another file's rows are never reachable."""
+        row_id = to_id(raw_id)
+        row = ctx.s.get(model, row_id) if row_id is not None else None
+        if row is None or row.loan_file_id != loan.id:
+            raise Missing(what)
+        return row
+
+    def edit_party(ctx: Ctx, request: Request, form: dict):
+        def action(loan):
+            party = on_file(ctx, Party, request.path_params["party_id"], loan, "party")
+            fields = parse_party(form, edit=True)
+            if "employment" in fields:
+                fields["employment"] = {**(party.employment or {}), **fields["employment"]}
+            intake.update_party(ctx.s, loan, party, actor=ctx.user.email, **fields)
+        return change(ctx, request, form, "party_edit", action)
+    post_route("/loans/{loan_id}/party/{party_id}/edit", "leads.write", edit_party)
+
+    def remove_party(ctx: Ctx, request: Request, form: dict):
+        def action(loan):
+            party = on_file(ctx, Party, request.path_params["party_id"], loan, "party")
+            intake.remove_party(ctx.s, loan, party, actor=ctx.user.email)
+        return change(ctx, request, form, "party_removed", action)
+    post_route("/loans/{loan_id}/party/{party_id}/remove", "leads.write", remove_party)
+
+    def remove_property(ctx: Ctx, request: Request, form: dict):
+        def action(loan):
+            prop = on_file(ctx, Property, request.path_params["property_id"], loan, "property")
+            intake.remove_property(ctx.s, loan, prop, actor=ctx.user.email)
+        return change(ctx, request, form, "property_removed", action)
+    post_route("/loans/{loan_id}/property/{property_id}/remove", "leads.write", remove_property)
 
     def add_party(ctx: Ctx, request: Request, form: dict):
         def action(loan):

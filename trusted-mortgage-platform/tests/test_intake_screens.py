@@ -9,6 +9,7 @@ from tmap.pods.access import pod as access_pod
 from tmap.pods.intake.pod import LoanFile, Party, Property, date_of_birth, tax_id
 
 from .test_admin_screens import PW, csrf, login, new_client
+from .test_intake import lead_to_application
 
 SSN, SSN_DASHED, DOB = "123456789", "123-45-6789", "1980-04-02"
 
@@ -244,3 +245,124 @@ def test_names_are_escaped(signed_in, loan):
     assert r.status_code == 303
     page = signed_in.get(f"/admin/loans/{loan.id}").text
     assert "<script>" not in page and "&lt;script&gt;" in page
+
+
+def other_file(session, registry, name="Other Borrower"):
+    f = registry.get("intake").start(session, session.scalars(select(LoanFile)).first().company_id,
+                                     section="investor", actor="test", borrower={"full_name": name})
+    session.commit()
+    return f
+
+
+def test_crm_borrower_is_completed_by_editing(signed_in, session, registry, company):
+    lead_to_application(session, registry, company, segment="consumer")
+    loan = session.scalars(select(LoanFile)).one()
+    borrower = session.scalars(select(Party)).one()
+    base = f"/admin/loans/{loan.id}"
+    page = signed_in.get(base).text
+    assert "Pat Example: credit score estimate" in page and "Pat Example: ssn" in page
+    assert f"{base}/party/{borrower.id}/edit" in page
+    assert 'value="Pat Example"' in page and 'value="pat@example.com"' in page  # prefilled
+    r = post(signed_in, f"{base}/party/{borrower.id}/edit", full_name="", email="", credit_score_estimate="720",
+             tax_id=SSN_DASHED, date_of_birth=DOB, monthly_income="$6,500.50", employer="Acme")
+    assert r.status_code == 303 and r.headers["location"] == f"{base}?msg=party_edit"
+    assert SSN not in r.headers["location"] and DOB not in r.headers["location"]
+    page = signed_in.get(r.headers["location"]).text
+    assert "Party updated." in page
+    for gone in ("credit score estimate", "ssn", "date of birth", "monthly income"):
+        assert f"Pat Example: {gone}" not in page
+    assert "SSN/EIN ending 6789" in page and "$6,500.50" in page
+    # The identifier boxes stay empty and nothing identifying is drawn anywhere.
+    for secret in (SSN, SSN_DASHED, "123-45", "45-6789", DOB, "1980-04"):
+        assert secret not in page
+    assert 'name="tax_id" inputmode="numeric" maxlength="11" autocomplete="off" value=""' in page
+    # Blank boxes did not wipe the name or email.
+    session.expire_all()
+    p = session.get(Party, borrower.id)
+    assert (p.full_name, p.email, p.credit_score_estimate, p.employment) == ("Pat Example", "pat@example.com", 720,
+                                                                           {"employer": "Acme"})
+    assert tax_id(p) == SSN and date_of_birth(p).isoformat() == DOB
+    # A second edit that leaves the identifiers blank keeps them.
+    assert post(signed_in, f"{base}/party/{borrower.id}/edit", phone="2145550111").status_code == 303
+    session.expire_all()
+    assert tax_id(session.get(Party, borrower.id)) == SSN
+    assert session.get(Party, borrower.id).phone == "2145550111"
+
+
+def test_ssn_typed_on_edit_never_appears(signed_in, loan, session, caplog):
+    caplog.set_level(logging.DEBUG)
+    borrower = session.scalars(select(Party)).one()
+    path = f"/admin/loans/{loan.id}/party/{borrower.id}/edit"
+    r = post(signed_in, path, tax_id=SSN_DASHED, credit_score_estimate="9999")  # refused for the score
+    assert r.status_code == 400 and SSN not in r.text and SSN_DASHED not in r.text
+    r = post(signed_in, path, tax_id="12-34", date_of_birth=DOB)
+    assert r.status_code == 400 and "12-34" not in r.text and DOB not in r.text
+    r = post(signed_in, path, tax_id=SSN_DASHED)
+    assert r.status_code == 303
+    page = signed_in.get(r.headers["location"])
+    assert SSN not in page.text and SSN_DASHED not in page.text and "ending 6789" in page.text
+    assert not any(SSN in rec.getMessage() for rec in caplog.records)
+    session.expire_all()
+    assert all(SSN not in str(a.after) for a in session.scalars(select(AuditLog)))
+
+
+def test_remove_party_and_property(signed_in, loan, session):
+    base = f"/admin/loans/{loan.id}"
+    post(signed_in, f"{base}/party", role="guarantor", full_name="Gina Guarantor")
+    post(signed_in, f"{base}/property", address="1 Main St")
+    gina_id = session.scalars(select(Party).where(Party.full_name == "Gina Guarantor")).one().id
+    prop_id = session.scalars(select(Property)).one().id
+    page = signed_in.get(base).text
+    assert f"{base}/party/{gina_id}/remove" in page and f"{base}/property/{prop_id}/remove" in page
+    r = post(signed_in, f"{base}/party/{gina_id}/remove")
+    assert r.status_code == 303 and r.headers["location"] == f"{base}?msg=party_removed"
+    r = post(signed_in, f"{base}/property/{prop_id}/remove")
+    assert r.status_code == 303
+    session.expire_all()
+    assert session.get(Party, gina_id) is None and session.get(Property, prop_id) is None
+    assert "Gina Guarantor" not in signed_in.get(base).text
+
+
+def test_rows_of_another_file_are_not_found(signed_in, loan, session, registry):
+    theirs = other_file(session, registry)
+    registry.get("intake").add_property(session, theirs, actor="t", address="9 Elsewhere Rd")
+    session.commit()
+    their_party = session.scalars(select(Party).where(Party.loan_file_id == theirs.id)).one()
+    their_prop = session.scalars(select(Property).where(Property.loan_file_id == theirs.id)).one()
+    mine = f"/admin/loans/{loan.id}"
+    for path, data in ((f"{mine}/party/{their_party.id}/remove", {}),
+                       (f"{mine}/party/{their_party.id}/edit", {"credit_score_estimate": "700"}),
+                       (f"{mine}/property/{their_prop.id}/remove", {}),
+                       (f"{mine}/party/9999/remove", {}), (f"{mine}/party/x/edit", {})):
+        assert post(signed_in, path, **data).status_code == 404
+    session.expire_all()
+    assert session.get(Party, their_party.id) is not None and session.get(Property, their_prop.id) is not None
+    assert session.get(Party, their_party.id).credit_score_estimate is None
+
+
+def test_other_companys_party_routes_are_not_found(signed_in, session, registry):
+    other = Company(slug="other2", name="Other Two")
+    session.add(other)
+    session.commit()
+    theirs = registry.get("intake").start(session, other.id, section="investor", actor="t",
+                                          borrower={"full_name": "Zed"})
+    session.commit()
+    party = session.scalars(select(Party).where(Party.loan_file_id == theirs.id)).one()
+    base = f"/admin/loans/{theirs.id}"
+    assert post(signed_in, f"{base}/party/{party.id}/remove").status_code == 404
+    assert post(signed_in, f"{base}/party/{party.id}/edit", email="a@b.co").status_code == 404
+    session.expire_all()
+    assert session.get(Party, party.id) is not None
+
+
+def test_viewer_cannot_edit_or_remove(client, viewer, loan, session):
+    login(client, viewer)
+    borrower = session.scalars(select(Party)).one()
+    base = f"/admin/loans/{loan.id}"
+    page = client.get(base).text
+    assert "/edit" not in page and "/remove" not in page
+    assert post(client, f"{base}/party/{borrower.id}/edit", credit_score_estimate="800").status_code == 403
+    assert post(client, f"{base}/party/{borrower.id}/remove").status_code == 403
+    assert client.post(f"{base}/party/{borrower.id}/remove", data={}).status_code == 403
+    session.expire_all()
+    assert session.get(Party, borrower.id).credit_score_estimate == 720

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `pricing` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-01-30 |
 | Layer | brain |
 | Section | shared |

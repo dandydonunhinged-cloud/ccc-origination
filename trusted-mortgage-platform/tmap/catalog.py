@@ -169,7 +169,7 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("mortgage-deals/form_logic.py",),
     ),
     PodSpec(
-        "pricing", "Eligibility and pricing", "brain", "shared", "2027-01-30", "planned",
+        "pricing", "Eligibility and pricing", "brain", "shared", "2027-01-30", "partial",
         "For every product: pass, fail or exception on each guideline, with the reason and a price.",
         ("One calculation library: DSCR, PITIA, LTV, LTC, ARV ratios, reserves, DTI",
          "Eligibility with reasons", "Rate and compensation estimate by channel",

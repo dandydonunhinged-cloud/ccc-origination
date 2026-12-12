@@ -28,6 +28,8 @@ from tmap.pods.intake.screens import choice_field, dollars, scrub, text_field
 from tmap.pods.underwriting.pod import OPEN, SECTIONS, SEVERITY, Condition, Finding, Target
 from tmap.pods.underwriting.playbook_text import TEXT
 
+SECTIONS_HANDLED = SECTIONS + ("consumer",)
+
 MESSAGES = {
     "chosen": "Lender chosen. Underwriting was run against it.", "rerun": "Underwriting was run again.",
     "resolved": "Finding resolved.", "marked": "Condition updated.", "recorded": "Lender condition recorded.",
@@ -50,9 +52,95 @@ PRINT_CSS = ("<style>@media print{header.top,nav,.noprint{display:none!important
              "main{max-width:none;padding:0}table{font-size:.8rem}}</style>")
 
 
+def playbook_block(text: dict, code: str) -> Raw:
+    t = text.get(code) or text["other"]
+    out = f'<p><strong>What they want:</strong> {e(t["what_they_want"])}</p>'
+    modes = t.get("borrower_failure_modes") or []
+    if modes:
+        out += "<p><strong>Common failures:</strong></p><ul>" + "".join(f"<li>{e(m)}</li>" for m in modes) + "</ul>"
+    out += f'<p><strong>Response template:</strong></p><pre>{e(t["response_template"])}</pre>'
+    if t.get("loe_template"):
+        out += f'<p><strong>Letter of explanation template:</strong></p><pre>{e(t["loe_template"])}</pre>'
+    out += f'<p><strong>Cleared when:</strong> {e(t["cleared_when"])}</p>'
+    if t.get("sla_hours") is not None:
+        out += f'<p class="hint">Expected turnaround: {e(t["sla_hours"])} hours.</p>'
+    return Raw(out)
+
+
+def findings_section(ctx: Ctx, loan: LoanFile, pod, run, can_write: bool, skip=lambda f: False) -> str:
+    fs = [f for f in pod.findings(ctx.s, run.id) if not skip(f)]
+    out = "<h2>Findings</h2>"
+    if not fs:
+        return out + '<p class="hint">No findings.</p>'
+    for sev in SEVERITY:
+        group = [f for f in fs if f.severity == sev]
+        if not group:
+            continue
+        out += f"<h3>{e(SEVERITY_LABELS[sev])}</h3>"
+        for f in group:
+            out += (f'<div class="tile" style="margin:.5rem 0"><p><strong>{e(f.message)}</strong></p>'
+                    f'<p class="hint">Source: {e(f.source)}</p>')
+            if f.resolved_by:
+                out += f'<p class="ok">Resolved by {e(f.resolved_by)}: {e(f.resolution)}</p>'
+            elif sev in ("exception", "condition") and can_write:
+                out += (f'<form class="box noprint" method="post" '
+                        f'action="/admin/loans/{loan.id}/underwriting/findings/{f.id}/resolve">{ctx.csrf()}'
+                        f'<label>How was this resolved?<textarea name="note" required maxlength="500" '
+                        f'rows="2"></textarea></label><button>Resolve</button></form>')
+            out += "</div>"
+    return out
+
+def prediction(c: Condition) -> str:
+    if c.origin == "predicted":
+        return "Predicted; the lender asked for it" if c.lender_asked else "Predicted"
+    if c.missed:
+        return "Missed: the lender asked and we did not predict it"
+    return ""
+
+def conditions_section(ctx: Ctx, loan: LoanFile, pod, can_write: bool) -> str:
+    conds = [c for c in pod.conditions(ctx.s, loan.id) if c.status != "withdrawn"]
+    out = "<h2>Conditions</h2>"
+    if not conds:
+        return out + '<p class="hint">No conditions.</p>'
+    rows = []
+    for c in conds:
+        detail = (f'<details><summary>Playbook wording</summary>{playbook_block(pod.text, c.code)}</details>')
+        if c.note:
+            detail += f'<p class="hint">Note: {e(c.note)}</p>'
+        if c.closed_by:
+            detail += f'<p class="hint">Closed by {e(c.closed_by)} {e(stamp(c.closed_at))}</p>'
+        actions = ""
+        if can_write and c.status in OPEN:
+            opts = "".join(f'<option value="{s}">{s}</option>' for s in STATUS_CHOICES)
+            actions = (f'<form class="inline noprint" method="post" '
+                       f'action="/admin/loans/{loan.id}/underwriting/conditions/{c.id}/mark">{ctx.csrf()}'
+                       f'<label class="hint">Mark as<select name="status">{opts}</select></label>'
+                       f'<label class="hint">Note, required<input name="note" required maxlength="500" '
+                       f'autocomplete="off"></label><button class="act">Update</button></form>')
+        rows.append([Raw(f"<strong>{e(c.title)}</strong>" + detail), c.reason, c.stage,
+                     ORIGINS.get(c.origin, c.origin), prediction(c), c.status, Raw(actions)])
+    return out + str(table(["Condition", "Why", "Stage", "Origin", "Prediction", "Status", "Action"], rows))
+
+
+
+def lender_condition_form(ctx: Ctx, loan: LoanFile, text: dict = TEXT) -> str:
+    opts = "".join(f'<option value="{e(code)}">{e(t["title"])}</option>' for code, t in text.items())
+    return (f'<h2>Record a lender condition</h2><form class="box" method="post" '
+            f'action="/admin/loans/{loan.id}/underwriting/lender-conditions">{ctx.csrf()}'
+            f'<label>Type<select name="code" required>{opts}</select></label>'
+            f'<label>What the lender asked for<textarea name="text" required maxlength="500" rows="2">'
+            f'</textarea></label><button>Record lender condition</button></form>')
+
+
 def build_underwriting_screens(session_factory, registry, company_id: int) -> APIRouter:
     router = APIRouter(prefix="/admin")
     access, uw = registry.get("access"), registry.get("underwriting_investor")
+    consumer = registry.get("underwriting_consumer")
+    from tmap.pods.underwriting.consumer_screens import build_consumer_view
+    consumer_view = build_consumer_view(registry)
+
+    def pod_for(loan: LoanFile):
+        return consumer if loan.section == "consumer" else uw
     pricing = registry.get("pricing")
 
     def forbidden(ctx: Ctx, text: str = "Your role does not allow this.") -> HTMLResponse:
@@ -130,28 +218,13 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
             lender = None
         return (lender.name if lender else "none", program.name if program else "none")
 
-    def playbook_block(code: str) -> Raw:
-        t = TEXT.get(code) or TEXT["other"]
-        out = f'<p><strong>What they want:</strong> {e(t["what_they_want"])}</p>'
-        modes = t.get("borrower_failure_modes") or []
-        if modes:
-            out += "<p><strong>Common failures:</strong></p><ul>" + "".join(f"<li>{e(m)}</li>" for m in modes) + "</ul>"
-        out += f'<p><strong>Response template:</strong></p><pre>{e(t["response_template"])}</pre>'
-        if t.get("loe_template"):
-            out += f'<p><strong>Letter of explanation template:</strong></p><pre>{e(t["loe_template"])}</pre>'
-        out += f'<p><strong>Cleared when:</strong> {e(t["cleared_when"])}</p>'
-        if t.get("sla_hours") is not None:
-            out += f'<p class="hint">Expected turnaround: {e(t["sla_hours"])} hours.</p>'
-        return Raw(out)
-
     def blocked_page(ctx: Ctx, loan: LoanFile, text: str, title: str = "Underwriting"):
         body = back_link(f"/admin/loans/{loan.id}", f"Loan file {loan.id}") + f"<p>{e(text)}</p>"
         return shell(f"{title} for loan file {loan.id}", body, ctx, "Loans")
 
     def unavailable(loan: LoanFile) -> str:
-        if loan.section not in SECTIONS:
-            return ("Underwriting for consumer loans is separate and is not built yet. Nothing can be done "
-                    "here for this file.")
+        if loan.section not in SECTIONS_HANDLED:
+            return "Underwriting does not apply to this kind of file. Nothing can be done here."
         if loan.status != "completed":
             return "This file has not been completed yet. Underwriting starts when the application is complete."
         return ""
@@ -184,72 +257,12 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
             out += f'<p class="hint">A person chose a lender on {e(stamp(target.chosen_at))} ({e(target.chosen_by)}).</p>'
         return out
 
-    def findings_section(ctx: Ctx, loan: LoanFile, run, can_write: bool) -> str:
-        fs = uw.findings(ctx.s, run.id)
-        out = "<h2>Findings</h2>"
-        if not fs:
-            return out + '<p class="hint">No findings.</p>'
-        for sev in SEVERITY:
-            group = [f for f in fs if f.severity == sev]
-            if not group:
-                continue
-            out += f"<h3>{e(SEVERITY_LABELS[sev])}</h3>"
-            for f in group:
-                out += (f'<div class="tile" style="margin:.5rem 0"><p><strong>{e(f.message)}</strong></p>'
-                        f'<p class="hint">Source: {e(f.source)}</p>')
-                if f.resolved_by:
-                    out += f'<p class="ok">Resolved by {e(f.resolved_by)}: {e(f.resolution)}</p>'
-                elif sev in ("exception", "condition") and can_write:
-                    out += (f'<form class="box noprint" method="post" '
-                            f'action="/admin/loans/{loan.id}/underwriting/findings/{f.id}/resolve">{ctx.csrf()}'
-                            f'<label>How was this resolved?<textarea name="note" required maxlength="500" '
-                            f'rows="2"></textarea></label><button>Resolve</button></form>')
-                out += "</div>"
-        return out
-
-    def prediction(c: Condition) -> str:
-        if c.origin == "predicted":
-            return "Predicted; the lender asked for it" if c.lender_asked else "Predicted"
-        if c.missed:
-            return "Missed: the lender asked and we did not predict it"
-        return ""
-
-    def conditions_section(ctx: Ctx, loan: LoanFile, can_write: bool) -> str:
-        conds = [c for c in uw.conditions(ctx.s, loan.id) if c.status != "withdrawn"]
-        out = "<h2>Conditions</h2>"
-        if not conds:
-            return out + '<p class="hint">No conditions.</p>'
-        rows = []
-        for c in conds:
-            detail = (f'<details><summary>Playbook wording</summary>{playbook_block(c.code)}</details>')
-            if c.note:
-                detail += f'<p class="hint">Note: {e(c.note)}</p>'
-            if c.closed_by:
-                detail += f'<p class="hint">Closed by {e(c.closed_by)} {e(stamp(c.closed_at))}</p>'
-            actions = ""
-            if can_write and c.status in OPEN:
-                opts = "".join(f'<option value="{s}">{s}</option>' for s in STATUS_CHOICES)
-                actions = (f'<form class="inline noprint" method="post" '
-                           f'action="/admin/loans/{loan.id}/underwriting/conditions/{c.id}/mark">{ctx.csrf()}'
-                           f'<label class="hint">Mark as<select name="status">{opts}</select></label>'
-                           f'<label class="hint">Note, required<input name="note" required maxlength="500" '
-                           f'autocomplete="off"></label><button class="act">Update</button></form>')
-            rows.append([Raw(f"<strong>{e(c.title)}</strong>" + detail), c.reason, c.stage,
-                         ORIGINS.get(c.origin, c.origin), prediction(c), c.status, Raw(actions)])
-        return out + str(table(["Condition", "Why", "Stage", "Origin", "Prediction", "Status", "Action"], rows))
-
-    def lender_condition_form(ctx: Ctx, loan: LoanFile) -> str:
-        opts = "".join(f'<option value="{e(code)}">{e(t["title"])}</option>' for code, t in TEXT.items())
-        return (f'<h2>Record a lender condition</h2><form class="box" method="post" '
-                f'action="/admin/loans/{loan.id}/underwriting/lender-conditions">{ctx.csrf()}'
-                f'<label>Type<select name="code" required>{opts}</select></label>'
-                f'<label>What the lender asked for<textarea name="text" required maxlength="500" rows="2">'
-                f'</textarea></label><button>Record lender condition</button></form>')
-
     def underwriting_page(ctx: Ctx, request: Request, loan: LoanFile, error: str = "", status: int = 200):
         text = unavailable(loan)
         if text:
             return blocked_page(ctx, loan, text)
+        if loan.section == "consumer":
+            return consumer_view(ctx, request, loan, error, status)
         can_write = ctx.can("leads.write")
         run = uw.current_run(ctx.s, loan.id)
         msg = MESSAGES.get(request.query_params.get("msg", ""))
@@ -273,8 +286,8 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
         if can_write:
             body += button_form(ctx, f"/admin/loans/{loan.id}/underwriting/rerun", "Re-run underwriting")
         body += lender_choice(ctx, loan, run, can_write)
-        body += findings_section(ctx, loan, run, can_write)
-        body += conditions_section(ctx, loan, can_write)
+        body += findings_section(ctx, loan, uw, run, can_write)
+        body += conditions_section(ctx, loan, uw, can_write)
         if can_write:
             body += lender_condition_form(ctx, loan)
         return shell(f"Underwriting for loan file {loan.id}", body, ctx, "Loans", status)
@@ -292,7 +305,7 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
         text = unavailable(loan)
         if text:
             return blocked_page(ctx, loan, text, "Lender package")
-        pkg = uw.package(ctx.s, loan.id)
+        pkg = pod_for(loan).package(ctx.s, loan.id)
         body = PRINT_CSS + f'<p class="noprint"><a href="/admin/loans/{loan.id}/underwriting">Back to underwriting</a></p>'
         if pkg["decision"] is None:
             return shell(f"Lender package for loan file {loan.id}",
@@ -336,13 +349,13 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
             offered = {(r.lender_id, r.program_id) for r in pricing.current_results(ctx.s, loan.id)}
             if (lender_id, program_id) not in offered:
                 raise ValueError("Choose a lender program from the list of current prices.")
-            uw.choose(ctx.s, loan, lender_id=lender_id, program_id=program_id, actor=ctx.user.email)
+            pod_for(loan).choose(ctx.s, loan, lender_id=lender_id, program_id=program_id, actor=ctx.user.email)
         return change(ctx, request, form, "chosen", action)
     post_route("/loans/{loan_id}/underwriting/choose", "leads.write", choose)
 
     def rerun(ctx: Ctx, request: Request, form: dict):
         return change(ctx, request, form, "rerun",
-                      lambda loan: uw.underwrite(ctx.s, loan, reason="re-run by staff", force=True))
+                      lambda loan: pod_for(loan).underwrite(ctx.s, loan, reason="re-run by staff", force=True))
     post_route("/loans/{loan_id}/underwriting/rerun", "leads.write", rerun)
 
     def resolve(ctx: Ctx, request: Request, form: dict):
@@ -351,12 +364,12 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
             f = ctx.s.get(Finding, fid) if fid is not None else None
             if f is None or f.loan_file_id != loan.id:
                 raise LookupError("finding")
-            run = uw.current_run(ctx.s, loan.id)
+            run = pod_for(loan).current_run(ctx.s, loan.id)
             if run is None or f.run_id != run.id:
                 raise ValueError("That finding is from an earlier run. Reload the page.")
             if f.resolved_by:
                 raise ValueError("This finding is already resolved.")
-            uw.resolve(ctx.s, f, actor=ctx.user.email, note=text_field(form, "note", "Note", 500, required=True))
+            pod_for(loan).resolve(ctx.s, f, actor=ctx.user.email, note=text_field(form, "note", "Note", 500, required=True))
         return change(ctx, request, form, "resolved", action)
     post_route("/loans/{loan_id}/underwriting/findings/{finding_id}/resolve", "leads.write", resolve)
 
@@ -369,17 +382,17 @@ def build_underwriting_screens(session_factory, registry, company_id: int) -> AP
             if c.status not in OPEN:
                 raise ValueError("This condition is already closed.")
             status = choice_field(form, "status", "Status", STATUS_CHOICES, required=True)
-            uw.mark(ctx.s, c, status=status, actor=ctx.user.email,
+            pod_for(loan).mark(ctx.s, c, status=status, actor=ctx.user.email,
                     note=text_field(form, "note", "Note", 500, required=True))
         return change(ctx, request, form, "marked", action)
     post_route("/loans/{loan_id}/underwriting/conditions/{condition_id}/mark", "leads.write", mark)
 
     def record(ctx: Ctx, request: Request, form: dict):
         def action(loan):
-            code = choice_field(form, "code", "Type", TEXT, required=True)
+            code = choice_field(form, "code", "Type", pod_for(loan).text, required=True)
             text = text_field(form, "text", "Text", 500, required=True)
-            run = uw.current_run(ctx.s, loan.id)
-            uw.record_lender_condition(ctx.s, loan, code=code, text=text, actor=ctx.user.email,
+            run = pod_for(loan).current_run(ctx.s, loan.id)
+            pod_for(loan).record_lender_condition(ctx.s, loan, code=code, text=text, actor=ctx.user.email,
                                        lender_id=run.lender_id if run else None)
         return change(ctx, request, form, "recorded", action)
     post_route("/loans/{loan_id}/underwriting/lender-conditions", "leads.write", record)

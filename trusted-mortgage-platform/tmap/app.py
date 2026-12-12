@@ -16,6 +16,8 @@ from tmap.pods.access.screens import build_screens
 from tmap.pods.intake.screens import build_intake_screens
 from tmap.pods.documents.screens import build_documents_screens
 from tmap.pods.underwriting.screens import build_underwriting_screens
+from tmap.pods.underwriting.consumer_screens import build_consumer_underwriting_screens
+from tmap.pods.submission.screens import build_submission_screens
 from tmap.pods.portal.screens import build_portal_screens
 from tmap.pods.portal.staff_screens import build_portal_staff_screens
 from tmap.pods.capture.pod import LeadIn
@@ -79,6 +81,8 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     app.include_router(build_intake_screens(session_factory, registry, company_id))
     app.include_router(build_documents_screens(session_factory, registry, company_id))
     app.include_router(build_underwriting_screens(session_factory, registry, company_id))
+    app.include_router(build_consumer_underwriting_screens(session_factory, registry, company_id))
+    app.include_router(build_submission_screens(session_factory, registry, company_id))
     app.include_router(build_portal_staff_screens(session_factory, registry, company_id))
     app.include_router(build_portal_screens(session_factory, registry, company_id))
     app.include_router(build_site_router(session_factory, registry, company_id))

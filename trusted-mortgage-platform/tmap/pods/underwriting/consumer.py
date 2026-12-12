@@ -174,10 +174,17 @@ class UnderwritingConsumerPod(UnderwritingInvestorPod):
         session.flush()
         audit(session, company_id=company_id, actor=actor, entity="program_limit", entity_id=row.id,
               action="record", after={**key, "limit_cents": amount})
-        for loan in session.scalars(select(LoanFile).where(LoanFile.company_id == company_id,
-                                                           LoanFile.section == "consumer",
-                                                           LoanFile.status == "completed")):
-            self.underwrite(session, loan, reason="loan limit recorded", now=now)
+        # Only the open files this limit can change: same county and state.
+        files = session.scalars(select(LoanFile).join(ConsumerProfile, ConsumerProfile.loan_file_id == LoanFile.id)
+                                .where(LoanFile.company_id == company_id, LoanFile.section == "consumer",
+                                       LoanFile.status == "completed")).all()
+        intake = self.registry.get("intake")
+        for loan in files:
+            prof = self.profile(session, loan)
+            if county_key(prof.county) != key["county"]:
+                continue
+            if any((p.state or "").upper() == key["state"] for p in intake.properties(session, loan)):
+                self.underwrite(session, loan, reason="loan limit recorded", now=now)
         return row
 
     def _limit(self, session: Session, loan, program: str, state: str | None, county: str | None, units: int,

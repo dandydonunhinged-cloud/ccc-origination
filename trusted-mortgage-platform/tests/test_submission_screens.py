@@ -45,7 +45,8 @@ def test_consumer_file_is_blocked_with_the_reason(signed_in, session, registry, 
                                         borrower={"full_name": "Sam Home", "email": "sam@example.com"})
     session.commit()
     r = signed_in.get(page_url(loan))
-    assert r.status_code == 200 and "disclosures pod" in r.text
+    assert r.status_code == 200 and "The application is not completed" in r.text
+    assert 'action="' + page_url(loan) + '/submit"' not in r.text
 
 
 def test_submit_respond_condition_and_withdraw(signed_in, session, subp, ready):

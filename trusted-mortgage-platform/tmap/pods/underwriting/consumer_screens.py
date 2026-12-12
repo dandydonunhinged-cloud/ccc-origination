@@ -39,7 +39,7 @@ MESSAGES = {**INVESTOR_MESSAGES, "profile": "Details saved. Underwriting was run
             "limit": "Loan limit recorded. Open consumer files were checked again."}
 MAX_DEROG_ROWS = 5
 MONEY_LABELS = {"monthly_debts": "Monthly debts", "alimony_child_support": "Alimony and child support, monthly",
-                "second_lien": "Second lien amount", "second_lien_payment": "Second lien payment, monthly",
+                "second_lien": "Second lien amount (0 if none)", "second_lien_payment": "Second lien payment, monthly (0 if none)",
                 "mi_monthly": "Mortgage insurance, monthly", "closing_costs": "Closing costs estimate",
                 "gift_funds": "Gift funds", "monthly_tax_withholding": "Monthly tax withholding (VA)"}
 CHECKBOXES = (("va_exempt", "VA funding fee exempt"), ("va_subsequent_use", "VA subsequent use of the benefit"),

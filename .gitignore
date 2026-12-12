@@ -25,3 +25,4 @@ probe.err
 .venv/
 studio_media/
 .pytest_cache/
+.claude/worktrees/

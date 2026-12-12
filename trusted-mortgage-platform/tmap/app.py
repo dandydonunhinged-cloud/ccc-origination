@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
+from tmap.kernel.web import client_ip
 from tmap.kernel.envfile import load_env
 from tmap import bootstrap
 from tmap.kernel import bus
@@ -15,6 +16,8 @@ from tmap.pods.access.screens import build_screens
 from tmap.pods.intake.screens import build_intake_screens
 from tmap.pods.documents.screens import build_documents_screens
 from tmap.pods.underwriting.screens import build_underwriting_screens
+from tmap.pods.portal.screens import build_portal_screens
+from tmap.pods.portal.staff_screens import build_portal_staff_screens
 from tmap.pods.capture.pod import LeadIn
 from tmap.pods.site.routes import build_router as build_site_router
 
@@ -45,7 +48,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     def create_lead(lead: LeadIn, request: Request):
         with session_factory() as s:
             registry.get("capture").submit(s, company_id, lead,
-                                           ip=request.client.host if request.client else None)
+                                           ip=client_ip(request))
             s.commit()
             bus.run_cycle(s, registry, in_request=True)
         # Same answer whatever happened, so the form reveals nothing to bots.
@@ -76,5 +79,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     app.include_router(build_intake_screens(session_factory, registry, company_id))
     app.include_router(build_documents_screens(session_factory, registry, company_id))
     app.include_router(build_underwriting_screens(session_factory, registry, company_id))
+    app.include_router(build_portal_staff_screens(session_factory, registry, company_id))
+    app.include_router(build_portal_screens(session_factory, registry, company_id))
     app.include_router(build_site_router(session_factory, registry, company_id))
     return app

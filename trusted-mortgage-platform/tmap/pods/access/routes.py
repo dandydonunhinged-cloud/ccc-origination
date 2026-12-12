@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from tmap.kernel.web import client_ip
 from tmap.kernel import bus
 from tmap.kernel.db import utcnow
 from tmap.kernel.models import Company, Fault, OptimizationRun, Task, audit
@@ -73,7 +74,7 @@ def build_router(session_factory, registry, company_id: int) -> APIRouter:
     # -- sign-in -----------------------------------------------------------
     @router.post("/api/auth/sign-in")
     def sign_in(body: SignInBody, request: Request, response: Response, s=Depends(db)):
-        ip = request.client.host if request.client else None
+        ip = client_ip(request)
         try:
             raw, staff_session = access.sign_in(s, company_id, body.email, body.password, body.code, ip=ip)
         except SignInError:

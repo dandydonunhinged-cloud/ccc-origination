@@ -33,11 +33,15 @@ from tmap.pods.documents.pod import Document, Fact, Requirement
 from tmap.pods.documents.rules import DOC_TYPES
 from tmap.pods.intake.pod import LoanFile
 from tmap.pods.intake.screens import dollars, options, scrub, text_field
+from tmap.pods.portal.staff_screens import section as portal_section
 
 MESSAGES = {
     "uploaded": "File uploaded. It will be read shortly.", "waived": "Item waived.", "added": "Item added.",
     "rejected": "Document rejected.", "confirmed": "Fact confirmed.", "corrected": "Fact corrected.",
     "not_on_document": "Fact marked as not on the document.",
+    "replied": "Reply sent to the borrower.", "granted": "Portal access granted.",
+    "revoked": "Portal access revoked.",
+    "bad_reply": "A reply must be 1 to 4000 characters.", "bad_grant": "That is not an email address.",
 }
 FORM_OVERHEAD = 32 * 1024  # room for the boundary lines, the CSRF field and the file name around the file
 READY = ("read", "needs_review")  # documents whose facts a person may still decide
@@ -59,6 +63,54 @@ def show_value(kind: str, value: str | None) -> str:
         except ValueError:
             return ""
     return value
+
+
+async def read_upload(request: Request) -> tuple[dict[str, str], bytes | None, str]:
+    """Text fields, the first file's bytes and its name. Reads at most the size limit plus one byte of
+    file (and a little form framing), and raises _TooLarge as soon as the body goes past that."""
+    cap = storage.MAX_BYTES + 1 + FORM_OVERHEAD
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > cap:
+        raise _TooLarge
+    ctype = request.headers.get("content-type", "")
+    if not ctype.lower().startswith("multipart/form-data"):
+        return {}, None, ""
+    fields: dict[str, str] = {}
+    files: list[tuple[str, bytes]] = []
+
+    def on_field(field) -> None:
+        if field.field_name is not None:
+            fields.setdefault(field.field_name.decode("utf-8", "replace"), (field.value or b"").decode("utf-8", "replace"))
+
+    def on_file(file) -> None:
+        name = (file.file_name or b"").decode("utf-8", "replace")
+        file.file_object.seek(0)
+        files.append((name, file.file_object.read()))
+
+    # Keep every part in memory: an unencrypted temp file of a loan document must never touch the disk.
+    _, params = parse_options_header(ctype)
+    boundary = params.get(b"boundary")
+    if not boundary:
+        return {}, None, ""
+    parser = FormParser("multipart/form-data", on_field, on_file, boundary=boundary,
+                        config={"MAX_MEMORY_FILE_SIZE": cap + 1})
+    total = 0
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > cap:
+                raise _TooLarge(fields)
+            parser.write(chunk)
+        parser.finalize()
+    except _TooLarge:
+        raise
+    except Exception:  # a malformed multipart body
+        return {}, None, ""
+    finally:
+        parser.close()
+    if not files:
+        return fields, None, ""
+    return fields, files[0][1], files[0][0]
 
 
 def build_documents_screens(session_factory, registry, company_id: int) -> APIRouter:
@@ -128,53 +180,6 @@ def build_documents_screens(session_factory, registry, company_id: int) -> APIRo
             return await run_in_threadpool(run, request, form)
         router.add_api_route(path, endpoint, methods=["POST"], response_class=HTMLResponse,
                              include_in_schema=False)
-
-    async def read_upload(request: Request) -> tuple[dict[str, str], bytes | None, str]:
-        """Text fields, the first file's bytes and its name. Reads at most the size limit plus one byte of
-        file (and a little form framing), and raises _TooLarge as soon as the body goes past that."""
-        cap = storage.MAX_BYTES + 1 + FORM_OVERHEAD
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > cap:
-            raise _TooLarge
-        ctype = request.headers.get("content-type", "")
-        if not ctype.lower().startswith("multipart/form-data"):
-            return {}, None, ""
-        fields: dict[str, str] = {}
-        files: list[tuple[str, bytes]] = []
-
-        def on_field(field) -> None:
-            if field.field_name is not None:
-                fields.setdefault(field.field_name.decode("utf-8", "replace"), (field.value or b"").decode("utf-8", "replace"))
-
-        def on_file(file) -> None:
-            name = (file.file_name or b"").decode("utf-8", "replace")
-            file.file_object.seek(0)
-            files.append((name, file.file_object.read()))
-
-        # Keep every part in memory: an unencrypted temp file of a loan document must never touch the disk.
-        _, params = parse_options_header(ctype)
-        boundary = params.get(b"boundary")
-        if not boundary:
-            return {}, None, ""
-        parser = FormParser("multipart/form-data", on_field, on_file, boundary=boundary,
-                            config={"MAX_MEMORY_FILE_SIZE": cap + 1})
-        total = 0
-        try:
-            async for chunk in request.stream():
-                total += len(chunk)
-                if total > cap:
-                    raise _TooLarge(fields)
-                parser.write(chunk)
-            parser.finalize()
-        except _TooLarge:
-            raise
-        except Exception:  # a malformed multipart body
-            return {}, None, ""
-        finally:
-            parser.close()
-        if not files:
-            return fields, None, ""
-        return fields, files[0][1], files[0][0]
 
     def find_loan(ctx: Ctx, raw_id: str) -> LoanFile | None:
         loan_id = to_id(raw_id)
@@ -251,8 +256,12 @@ def build_documents_screens(session_factory, registry, company_id: int) -> APIRo
         facts: dict[int, list[Fact]] = {}
         for f in s.scalars(select(Fact).where(Fact.loan_file_id == loan.id).order_by(Fact.id)):
             facts.setdefault(f.document_id, []).append(f)
-        text = MESSAGES.get(request.query_params.get("msg", ""))
-        body = f'<p class="ok" role="status">{e(text)}</p>' if text and not error else ""
+        key = request.query_params.get("msg", "")
+        text = MESSAGES.get(key)
+        body = ""
+        if text and not error:
+            body = (f'<p class="err" role="alert">{e(text)}</p>' if key.startswith("bad_")
+                    else f'<p class="ok" role="status">{e(text)}</p>')
         if error:
             body += f'<p class="err" role="alert">{e(error)}</p>'
         body += back_link(f"/admin/loans/{loan.id}", f"Loan file {loan.id}")
@@ -284,6 +293,7 @@ def build_documents_screens(session_factory, registry, company_id: int) -> APIRo
                      f'{ctx.csrf()}<label>Document type<select name="code" required><option value=""></option>{opts}'
                      f'</select></label><label>Note, optional<input name="note" maxlength="500"></label>'
                      f'<button>Add to the checklist</button></form>')
+        body += portal_section(ctx, registry, loan)
         return shell(f"Documents for loan file {loan.id}", body, ctx, "Loans", status)
 
     def page_for(ctx: Ctx, request: Request):

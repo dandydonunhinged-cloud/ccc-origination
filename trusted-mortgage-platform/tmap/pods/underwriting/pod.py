@@ -21,7 +21,8 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from tmap.kernel.db import Base, UTCDateTime, utcnow
 from tmap.kernel.models import audit
 from tmap.kernel.pod import Check, CheckResult, Pod
-from tmap.pods.underwriting.playbooks import PLAYBOOKS, Ctx, predict
+from tmap.pods.underwriting import playbooks as investor_playbooks
+from tmap.pods.underwriting.playbooks import Ctx
 from tmap.pods.underwriting.playbook_text import TEXT
 
 SECTIONS = ("investor", "commercial")
@@ -100,7 +101,12 @@ def money(cents: int | None) -> str:
 
 
 class UnderwritingInvestorPod(Pod):
+    """Also the base of consumer underwriting, which overrides `sections`, `playbooks`, `text`
+    and `_file_findings`; runs, findings and conditions share one set of tables."""
     name = "underwriting_investor"
+    sections = SECTIONS
+    playbooks = investor_playbooks.PLAYBOOKS
+    text = TEXT
     emits = frozenset({"underwriting.findings.issued", "underwriting.condition.opened",
                        "underwriting.condition.cleared", "loan.package.ready"})
 
@@ -117,11 +123,19 @@ class UnderwritingInvestorPod(Pod):
             self.record_lender_condition(session, loan, code=p["code"], text=p["text"], actor=p.get("actor", "lender"),
                                          lender_id=p.get("lender_id"))
 
+    def predict(self, ctx: Ctx):
+        out = []
+        for pb in self.playbooks.values():
+            reason = pb.applies(ctx)
+            if reason:
+                out.append((pb, reason))
+        return out
+
     # -- triggers ----------------------------------------------------------------------------
     def _loan(self, session: Session, loan_id: int):
         from tmap.pods.intake.pod import LoanFile
         loan = session.get(LoanFile, loan_id)
-        return loan if loan is not None and loan.section in SECTIONS and loan.status == "completed" else None
+        return loan if loan is not None and loan.section in self.sections and loan.status == "completed" else None
 
     def on_change(self, session: Session, event) -> None:
         loan = self._loan(session, event.payload["loan_file_id"])
@@ -135,10 +149,9 @@ class UnderwritingInvestorPod(Pod):
         self.on_change(session, event)
 
     # -- choosing the lender -----------------------------------------------------------------
-    @staticmethod
-    def _check_file(loan) -> None:
-        if loan.section not in SECTIONS:
-            raise ValueError("consumer files are underwritten separately")
+    def _check_file(self, loan) -> None:
+        if loan.section not in self.sections:
+            raise ValueError(f"{loan.section} files are underwritten by another pod")
         if loan.status != "completed":
             raise ValueError("the application must be completed before it is underwritten")
 
@@ -347,7 +360,7 @@ class UnderwritingInvestorPod(Pod):
         reqs = documents.requirements(session, loan.id)
         accepted = {r.code for r in reqs if r.status == "accepted"}
         have = {c.code: c for c in self.conditions(session, loan.id) if c.origin == "predicted"}
-        expected = dict((pb.code, (pb, why)) for pb, why in predict(ctx))
+        expected = dict((pb.code, (pb, why)) for pb, why in self.predict(ctx))
         for code, (pb, why) in expected.items():
             c = have.get(code)
             if c is None:
@@ -420,7 +433,7 @@ class UnderwritingInvestorPod(Pod):
     def record_lender_condition(self, session: Session, loan, *, code: str, text: str, actor: str,
                                 lender_id: int | None = None, now: datetime | None = None) -> Condition:
         """A condition from the lender. Matching an open prediction is a hit; otherwise it is a miss."""
-        code = code if code in TEXT else "other"
+        code = code if code in self.text else "other"
         now = now or utcnow()
         predicted = next((c for c in self.conditions(session, loan.id)
                           if c.origin == "predicted" and c.code == code and c.status != "withdrawn"), None)
@@ -433,7 +446,7 @@ class UnderwritingInvestorPod(Pod):
             c = predicted
         else:
             c = Condition(company_id=loan.company_id, loan_file_id=loan.id, lender_id=lender_id, code=code,
-                          title=TEXT[code]["title"], reason=text.strip()[:500], stage="closing", origin="lender",
+                          title=self.text[code]["title"], reason=text.strip()[:500], stage="closing", origin="lender",
                           missed=True, opened_at=now)
             session.add(c)
             session.flush()
@@ -473,7 +486,7 @@ class UnderwritingInvestorPod(Pod):
                               "resolution": f.resolution} for f in self.findings(session, run.id)],
                 "conditions": [{"title": c.title, "reason": c.reason, "stage": c.stage, "status": c.status,
                                 "origin": c.origin, "lender_asked": c.lender_asked, "note": c.note,
-                                "what_they_want": TEXT.get(c.code, TEXT["other"])["what_they_want"]}
+                                "what_they_want": self.text.get(c.code, self.text["other"])["what_they_want"]}
                                for c in self.conditions(session, loan_id) if c.status != "withdrawn"]}
 
     # -- self-checks -------------------------------------------------------------------------
@@ -534,6 +547,6 @@ class UnderwritingInvestorPod(Pod):
                 "missed_by_type": dict(sorted(misses.items(), key=lambda kv: -kv[1]))}]
         for code, n in misses.items():
             if n >= 2:
-                out.append({"kind": "proposal", "summary": f"Lenders asked for '{TEXT[code]['title']}' {n} times "
+                out.append({"kind": "proposal", "summary": f"Lenders asked for '{self.text[code]['title']}' {n} times "
                             "without a prediction. Review the playbook rule for when it applies."})
         return out

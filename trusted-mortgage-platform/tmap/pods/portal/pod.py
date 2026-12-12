@@ -119,10 +119,16 @@ class SandboxMailer:
 class PortalPod(Pod):
     name = "portal"
     emits = frozenset({"borrower.document.uploaded", "borrower.message.sent"})
+    # Mail goes out from the worker, never inside the request that asked for it: a request for a
+    # known address then takes as long as one for an unknown address.
+    background_only = True
 
     def __init__(self, mailer=None):
         super().__init__()
         self.mailer = mailer or SandboxMailer()
+        # (link id, to, subject, body). The raw link exists only here and in the email. If the process
+        # stops before sending, the link stays "queued" and the self-check sends a fresh one.
+        self._outbox: list[tuple[int | None, str, str, str]] = []
 
     def consumes(self):
         return {"loan.application.completed": self.on_completed,
@@ -137,12 +143,11 @@ class PortalPod(Pod):
             return
         for party in self.registry.get("intake").parties(session, loan):
             if party.role in SIGNER_ROLES and party.email and EMAIL_RE.match(norm_email(party.email)):
-                grant, new = self.grant(session, loan, party.email, actor="portal", party_id=party.id)
-                if new:
-                    self._issue(session, loan.company_id, grant.email, purpose="invite", ip=None, now=utcnow())
+                self.grant(session, loan, party.email, actor="portal", party_id=party.id)
 
     def grant(self, session: Session, loan, email: str, *, actor: str, party_id: int | None = None,
-              now: datetime | None = None) -> tuple[Grant, bool]:
+              now: datetime | None = None, invite: bool = True) -> tuple[Grant, bool]:
+        """Give an address access to a loan file; a new grant sends an invitation with a sign-in link."""
         email = norm_email(email)
         if not EMAIL_RE.match(email):
             raise ValueError("that is not an email address")
@@ -156,6 +161,8 @@ class PortalPod(Pod):
         session.flush()
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="portal_grant", after={"grant_id": g.id})
+        if invite:
+            self._issue(session, loan.company_id, email, purpose="invite", ip=None, now=now or utcnow())
         return g, True
 
     def revoke(self, session: Session, grant: Grant, *, actor: str, now: datetime | None = None) -> None:
@@ -227,12 +234,28 @@ class PortalPod(Pod):
                 f"{base}/portal/link/{raw}\n\n"
                 "If you did not ask for this, ignore this email.\n\n"
                 f"{company}")
-        try:
-            self.mailer.send(email, subject, body)
-            link.delivery = "sent"
-        except Exception as exc:  # noqa: BLE001 - the self-check re-sends once
-            link.delivery, link.delivery_error = "failed", type(exc).__name__[:200]
+        self._outbox.append((link.id, email, subject, body))
         return link
+
+    def tick(self, session: Session, now: datetime) -> dict:
+        return {"mail_sent": self.deliver(session)}
+
+    def deliver(self, session: Session) -> int:
+        """Send queued mail. Links that were replaced or used meanwhile are not sent."""
+        queue, self._outbox, sent = self._outbox, [], 0
+        for link_id, to, subject, body in queue:
+            link = session.get(Link, link_id) if link_id else None
+            if link is not None and (link.superseded or link.used_at is not None):
+                continue
+            try:
+                self.mailer.send(to, subject, body)
+                sent += 1
+                if link is not None:
+                    link.delivery = "sent"
+            except Exception as exc:  # noqa: BLE001 - the self-check re-sends once
+                if link is not None:
+                    link.delivery, link.delivery_error = "failed", type(exc).__name__[:200]
+        return sent
 
     def redeem(self, session: Session, company_id: int, raw: str, *, now: datetime | None = None
                ) -> tuple[PortalSession, str] | None:
@@ -310,7 +333,10 @@ class PortalPod(Pod):
                      "ineligible": "In review with your loan officer"}[run.decision]
         msgs = session.scalars(select(PortalMessage).where(PortalMessage.loan_file_id == loan.id)
                                .order_by(PortalMessage.id)).all()
-        return {"loan_id": loan.id, "stage": stage, "items": items,
+        props = self.registry.get("intake").properties(session, loan)
+        first = next((p.address for p in props if p.address), None)
+        label = (first or "Your loan") + (f" and {len(props) - 1} more" if first and len(props) > 1 else "")
+        return {"loan_id": loan.id, "label": label, "stage": stage, "items": items,
                 "outstanding": sum(1 for i in items if i["required"] and i["status"] == "Needed"),
                 "messages": [{"from": "you" if m.direction == "in" and m.author == f"borrower:{ps.email}"
                               else ("borrower" if m.direction == "in" else "your loan team"),
@@ -374,11 +400,8 @@ class PortalPod(Pod):
         base = (get_setting(session, loan.company_id, "portal_base_url", None) or
                 os.environ.get("TMAP_PUBLIC_URL", "http://localhost:8000")).rstrip("/")
         for g in session.scalars(select(Grant).where(Grant.loan_file_id == loan.id, Grant.revoked_at.is_(None))):
-            try:
-                self.mailer.send(g.email, "There is an update in your loan portal",
-                                 f"Sign in to see it: {base}/portal\n")
-            except Exception:  # noqa: BLE001 - the portal still shows it
-                pass
+            self._outbox.append((None, g.email, "There is an update in your loan portal",
+                                 f"Sign in to see it: {base}/portal\n"))
 
     def on_condition_opened(self, session: Session, event) -> None:
         """A predicted condition the borrower can answer, and that the checklist does not already ask

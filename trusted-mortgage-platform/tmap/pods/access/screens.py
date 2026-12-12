@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
+from tmap.kernel.web import client_ip
 from tmap.kernel import bus, crypto
 from tmap.kernel.db import utcnow
 from tmap.kernel.models import AuditLog, Company, Delivery, Fault, OptimizationRun, Task, audit, get_setting
@@ -309,7 +310,7 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
         def work():
             if not same_origin(request):
                 return shell("Not allowed", "<p>This request did not come from this site.</p>", status=403)
-            ip = request.client.host if request.client else None
+            ip = client_ip(request)
             with session_factory() as s:
                 try:
                     raw, staff = access.sign_in(s, company_id, form.get("email", ""), form.get("password", ""),

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
+from tmap.kernel.web import client_ip
 from tmap.kernel import bus
 from tmap.kernel.models import get_setting
 from tmap.pods.capture.pod import LeadIn
@@ -168,7 +169,7 @@ def build_router(session_factory, registry, company_id: int) -> APIRouter:
     @router.post("/apply", include_in_schema=False)
     async def apply(request: Request):
         form = await read_form(request)
-        return await run_in_threadpool(take, form, request.client.host if request.client else None)
+        return await run_in_threadpool(take, form, client_ip(request))
 
     # -- files for search engines ------------------------------------------------------------------
     def base_url(s, request: Request) -> str:

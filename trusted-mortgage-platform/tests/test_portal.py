@@ -40,6 +40,7 @@ def completed(session, registry, company, email=PAT, name="Pat Example"):
 def sign_in(session, registry, company, email=PAT, now=T0):
     portal = registry.get("portal")
     portal.request_link(session, company.id, email, ip="203.0.113.9", now=now)
+    portal.deliver(session)
     raw = token_in(portal.mailer.sent[-1])
     ps, _ = portal.redeem(session, company.id, raw, now=now)
     return ps
@@ -61,9 +62,11 @@ def test_asking_for_a_link_reveals_nothing_and_is_rate_limited(session, registry
     portal = registry.get("portal")
     before = len(portal.mailer.sent)
     assert portal.request_link(session, company.id, "nobody@example.com", ip="1.2.3.4", now=T0) is None
+    portal.deliver(session)
     assert len(portal.mailer.sent) == before
     for i in range(5):
         portal.request_link(session, company.id, PAT, ip="1.2.3.4", now=T0 + timedelta(minutes=i))
+        portal.deliver(session)
     # The invite plus two requests make three in 15 minutes; later requests send nothing.
     assert len([m for m in portal.mailer.sent if m["to"] == PAT]) == 3
 
@@ -73,12 +76,14 @@ def test_links_work_once_expire_and_are_replaced_by_newer_ones(session, registry
     portal = registry.get("portal")
     first = token_in(portal.mailer.sent[-1])
     portal.request_link(session, company.id, PAT, ip=None, now=T0 + timedelta(minutes=2))
+    portal.deliver(session)
     second = token_in(portal.mailer.sent[-1])
     assert portal.redeem(session, company.id, first, now=T0 + timedelta(minutes=3)) is None  # superseded
     assert portal.link_is_open(session, company.id, second, now=T0 + timedelta(minutes=3))
     assert portal.redeem(session, company.id, second, now=T0 + timedelta(minutes=3)) is not None
     assert portal.redeem(session, company.id, second, now=T0 + timedelta(minutes=4)) is None  # used
     portal.request_link(session, company.id, PAT, ip=None, now=T0 + timedelta(minutes=20))
+    portal.deliver(session)
     late = token_in(portal.mailer.sent[-1])
     assert portal.redeem(session, company.id, late, now=T0 + timedelta(minutes=20) + LINK_TTL) is None
     assert portal.redeem(session, company.id, "made-up", now=T0) is None
@@ -110,6 +115,7 @@ def test_sessions_end_when_idle_or_too_old(session, registry, company):
     completed(session, registry, company)
     portal = registry.get("portal")
     portal.request_link(session, company.id, PAT, ip=None, now=T0)
+    portal.deliver(session)
     ps, raw = portal.redeem(session, company.id, token_in(portal.mailer.sent[-1]), now=T0)
     assert portal.authenticate(session, company.id, raw, now=T0 + IDLE - timedelta(seconds=1)) is ps
     assert portal.authenticate(session, company.id, raw, now=T0 + 2 * IDLE) is None
@@ -136,6 +142,7 @@ def test_upload_and_messages(session, registry, company):
         portal.send_message(session, ps, loan, " ")
     sent = len(portal.mailer.sent)
     portal.staff_reply(session, loan, "Target is the 15th.", actor="owner", now=T0 + timedelta(hours=1))
+    portal.deliver(session)
     assert task.done_at is not None and len(portal.mailer.sent) == sent + 1
     assert "15th" not in portal.mailer.sent[-1]["body"]  # the email only says there is an update
     msgs = portal.status(session, ps, loan)["messages"]
@@ -188,3 +195,31 @@ def test_weekly_review_measures_request_to_upload(session, registry, company):
                   now=T0 + timedelta(hours=6))
     [report] = portal.optimize(session, T0 + timedelta(days=1))
     assert report["uploads"] == 1 and report["median_hours"] == 6.0
+
+
+def test_staff_grants_send_an_invitation_and_loans_have_a_label(session, registry, company):
+    loan = completed(session, registry, company)
+    portal = registry.get("portal")
+    portal.deliver(session)
+    before = len(portal.mailer.sent)
+    portal.grant(session, loan, "Co.Signer@Example.com", actor="owner")
+    assert len(portal.mailer.sent) == before  # queued, not sent in the request
+    portal.deliver(session)
+    assert portal.mailer.sent[-1]["to"] == "co.signer@example.com"
+    ps = sign_in(session, registry, company)
+    assert portal.status(session, ps, loan)["label"] == "1 Buy St and 2 more"
+
+
+def test_client_address_and_scheme_behind_a_proxy(monkeypatch):
+    from starlette.requests import Request
+    from tmap.kernel.web import client_ip, is_https
+
+    def req(headers):
+        return Request({"type": "http", "scheme": "http", "client": ("10.0.0.2", 1234), "server": ("x", 80),
+                        "path": "/", "headers": [(k.encode(), v.encode()) for k, v in headers.items()]})
+
+    spoof = {"x-forwarded-for": "6.6.6.6, 198.51.100.7", "x-forwarded-proto": "https"}
+    monkeypatch.delenv("TMAP_TRUSTED_PROXY_HOPS", raising=False)
+    assert client_ip(req(spoof)) == "10.0.0.2" and not is_https(req(spoof))  # headers ignored by default
+    monkeypatch.setenv("TMAP_TRUSTED_PROXY_HOPS", "1")
+    assert client_ip(req(spoof)) == "198.51.100.7" and is_https(req(spoof))  # the entry our proxy added

@@ -33,6 +33,7 @@ from tmap.pods.partners.screens import build_partner_screens
 from tmap.pods.partners.staff_screens import build_partner_staff_screens
 from tmap.pods.capture.pod import LeadIn
 from tmap.pods.site.routes import build_router as build_site_router
+from tmap.pods.outreach.routes import build_twilio_router
 
 
 def create_app(session_factory=None, registry=None) -> FastAPI:
@@ -88,6 +89,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
         return "<!doctype html><title>Unsubscribed</title><p>You are unsubscribed. We will not contact you again.</p>"
 
     app.include_router(build_router(session_factory, registry, company_id))
+    app.include_router(build_twilio_router(session_factory, registry, company_id))
     app.include_router(build_screens(session_factory, registry, company_id))
     app.include_router(build_intake_screens(session_factory, registry, company_id))
     app.include_router(build_documents_screens(session_factory, registry, company_id))

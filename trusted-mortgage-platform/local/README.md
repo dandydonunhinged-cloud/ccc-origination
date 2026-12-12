@@ -72,9 +72,28 @@ code, store an `ai_routes` setting. For example, to use `gpt-oss:120b` for class
               {"provider": "claude", "model": "claude-haiku-5-5", "effort": "low"}]}
 ```
 
+## Live email and text (off until you set it up)
+
+Nothing sends for real by default: outreach, portal sign-in links and partner mail all use sandbox senders.
+They switch to real senders only when `TMAP_LIVE_MESSAGING=1` **and** every variable for that sender is set
+(otherwise that channel stays in the sandbox). Set these in the environment or `.env`; never commit them.
+
+- Email (SMTP, always encrypted: STARTTLS, or SSL on port 465): `TMAP_SMTP_HOST`, `TMAP_SMTP_PORT`
+  (default 587), `TMAP_SMTP_USER`, `TMAP_SMTP_PASSWORD`, `TMAP_MAIL_FROM`.
+- Text (Twilio): `TMAP_TWILIO_ACCOUNT_SID`, `TMAP_TWILIO_AUTH_TOKEN`, and either `TMAP_SMS_FROM` (E.164, like
+  `+12145550100`) or `TMAP_TWILIO_MESSAGING_SERVICE_SID`.
+- `TMAP_PUBLIC_URL`: the public https address of this app. Links in mail and the inbound text check use it.
+- Inbound texts: point the Twilio number's "A message comes in" webhook (HTTP POST) at
+  `{TMAP_PUBLIC_URL}/hooks/twilio/sms`. Requests are accepted only with a valid `X-Twilio-Signature`; STOP
+  opts the person out and any other reply opens a task.
+
+Before turning it on: set up SPF, DKIM and DMARC for the sending domain; register Twilio A2P 10DLC before any
+US texting; outreach templates still need a named approver. Full details are in the main `README.md`. Test with
+`.venv\Scripts\python.exe scripts\send_test_message.py --email you@example.com` (or `--sms +1...`).
+
 ## Safety
 
 - `.env` holds the encryption key. It is ignored by git and must never be committed or shared.
 - `local-reports/` is committed, so it must only ever hold model names, timings and errors.
-- Until the licence is active, nothing sends real email or texts. Outreach stays in sandbox mode on this
-  machine too.
+- Until the licence is active, nothing sends real email or texts: leave `TMAP_LIVE_MESSAGING` unset. Outreach
+  stays in sandbox mode on this machine too.

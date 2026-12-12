@@ -6,6 +6,7 @@ from sqlalchemy import select
 import tmap.kernel.ai as _ai_tables  # registers the AI call log table
 _ = _ai_tables
 from tmap.kernel.db import Base
+from tmap.kernel.messaging import connector_from_env, smtp_from_env
 from tmap.kernel.models import Company
 from tmap.kernel.pod import Registry
 from tmap.kernel.sentinel import KernelPod
@@ -35,12 +36,14 @@ from tmap.pods.site.pod import SitePod
 DEFAULT_COMPANY = ("tmat", "Trusted Mortgage Advisors of Texas")
 
 
-def build_registry() -> Registry:
+def build_registry(env=None) -> Registry:
+    """Sandbox senders unless TMAP_LIVE_MESSAGING=1 and the sender's own variables are all set."""
     registry = Registry()
-    for pod in (KernelPod(), AccessPod(), CapturePod(), CrmPod(), CompliancePod(), OutreachPod(),
+    connector, mailer = connector_from_env(env), smtp_from_env(env)
+    for pod in (KernelPod(), AccessPod(), CapturePod(), CrmPod(), CompliancePod(), OutreachPod(connector),
                 ProspectingPod(), SitePod(), LendersPod(), IntakePod(), PricingPod(), DocumentsPod(),
-                UnderwritingInvestorPod(), UnderwritingConsumerPod(), DisclosuresPod(), PortalPod(), SubmissionPod(),
-                ClosingPod(), FundingPod(), CompPod(), PostClosePod(), PartnersPod(), ReportingPod()):
+                UnderwritingInvestorPod(), UnderwritingConsumerPod(), DisclosuresPod(), PortalPod(mailer), SubmissionPod(),
+                ClosingPod(), FundingPod(), CompPod(), PostClosePod(), PartnersPod(mailer), ReportingPod()):
         registry.register(pod)
     problems = registry.validate()
     if problems:

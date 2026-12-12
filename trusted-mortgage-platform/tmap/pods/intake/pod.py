@@ -23,6 +23,7 @@ from tmap.kernel.models import Task, audit
 from tmap.kernel.pod import Check, CheckResult, Pod
 
 FOLLOW_UP_AFTER = timedelta(days=2)
+MAX_CENTS = 100_000_000_000_00  # $100 billion: far above any real loan, well inside a 64-bit column
 SECTIONS = ("investor", "commercial", "consumer")
 PURPOSES = ("purchase", "refinance", "cash_out", "construction")
 LOAN_TYPES = {  # loan type -> section
@@ -127,6 +128,9 @@ class Property(Base):
 
 
 # -- helpers -------------------------------------------------------------------
+PARTY_FIELDS = {"email", "phone", "contact_id", "entity_type", "entity_state", "ownership_pct",
+                "credit_score_estimate", "citizenship", "experience", "monthly_income", "employment", "address"}
+PROPERTY_FIELDS = {"address", "city", "state", "zip", "property_type", "units", "occupancy", "owned"}
 _MONEY_FIELDS = {"purchase_price", "as_is_value", "rehab_budget", "after_repair_value", "existing_liens",
                  "monthly_rent", "annual_taxes", "annual_insurance", "monthly_hoa"}
 
@@ -142,11 +146,13 @@ def cents(value) -> int | None:
     else:
         text = str(value).replace(",", "").replace("$", "").strip()
         if not re.fullmatch(r"\d+(\.\d{1,2})?", text):
-            raise ValueError(f"not an amount: {value!r}")
+            raise ValueError("not an amount")
         whole, _, frac = text.partition(".")
         out = int(whole) * 100 + int((frac + "00")[:2])
     if out < 0:
         raise ValueError("amounts cannot be negative")
+    if out > MAX_CENTS:
+        raise ValueError("amount is too large")
     return out
 
 
@@ -174,7 +180,10 @@ def set_date_of_birth(party: Party, value: date | str | None) -> None:
     if not value:
         party.date_of_birth_enc = None
         return
-    d = value if isinstance(value, date) else date.fromisoformat(str(value))
+    try:
+        d = value if isinstance(value, date) else date.fromisoformat(str(value))
+    except ValueError:
+        raise ValueError("date of birth must be YYYY-MM-DD") from None
     if not date(1900, 1, 1) <= d <= utcnow().date() - timedelta(days=18 * 365):
         raise ValueError("date of birth is out of range")
     party.date_of_birth_enc = crypto.encrypt(d.isoformat())
@@ -182,6 +191,13 @@ def set_date_of_birth(party: Party, value: date | str | None) -> None:
 
 def date_of_birth(party: Party) -> date | None:
     return date.fromisoformat(crypto.decrypt(party.date_of_birth_enc)) if party.date_of_birth_enc else None
+
+
+def _state(value) -> str:
+    s = str(value).strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", s):
+        raise ValueError("state must be a two-letter code")
+    return s
 
 
 def deal_totals(properties: list[Property]) -> dict[str, int]:
@@ -247,15 +263,17 @@ class IntakePod(Pod):
                   tax_id: str | None = None, date_of_birth=None, now: datetime | None = None, **fields) -> Party:
         if role not in PARTY_ROLES:
             raise ValueError(f"unknown role {role}")
+        if loan.status != "started":
+            raise ValueError(f"the file is {loan.status}; reopen it before changing it")
+        if not full_name or not full_name.strip():
+            raise ValueError("a name is required")
+        party = Party(loan_file_id=loan.id, role=role, full_name=full_name.strip()[:200])
+        self._apply_party_fields(party, fields)
+        if tax_id:
+            set_tax_id(party, tax_id)
+        if date_of_birth:
+            set_date_of_birth(party, date_of_birth)
         self._touch(loan, now or utcnow())
-        party = Party(loan_file_id=loan.id, role=role, full_name=full_name.strip(),
-                      **{k: v for k, v in fields.items() if k in Party.__table__.columns.keys()})
-        if party.ownership_pct is not None and not 0 <= party.ownership_pct <= 100:
-            raise ValueError("ownership must be 0 to 100 percent")
-        if party.credit_score_estimate is not None and not 300 <= party.credit_score_estimate <= 850:
-            raise ValueError("credit score must be 300 to 850")
-        set_tax_id(party, tax_id)
-        set_date_of_birth(party, date_of_birth)
         session.add(party)
         session.flush()
         # The audit names what changed, never the identifiers themselves.
@@ -264,19 +282,87 @@ class IntakePod(Pod):
                                          "tax_id_given": bool(tax_id), "dob_given": bool(date_of_birth)})
         return party
 
+    @staticmethod
+    def _apply_party_fields(party: Party, fields: dict) -> None:
+        unknown = set(fields) - PARTY_FIELDS
+        if unknown:
+            raise ValueError(f"unknown party fields: {', '.join(sorted(unknown))}")
+        for k, v in fields.items():
+            if k == "monthly_income":
+                party.monthly_income_cents = cents(v)
+            elif k == "entity_state":
+                party.entity_state = _state(v) if v else None
+            else:
+                setattr(party, k, v)
+        if party.ownership_pct is not None and not 0 <= party.ownership_pct <= 100:
+            raise ValueError("ownership must be 0 to 100 percent")
+        if party.credit_score_estimate is not None and not 300 <= party.credit_score_estimate <= 850:
+            raise ValueError("credit score must be 300 to 850")
+
+    def update_party(self, session: Session, loan: LoanFile, party: Party, *, actor: str,
+                     tax_id: str | None = None, date_of_birth=None, now: datetime | None = None,
+                     **fields) -> Party:
+        """Fill in or correct a party. Identifiers are replaced only when a new value is given."""
+        if party.loan_file_id != loan.id:
+            raise ValueError("that party is not on this file")
+        if loan.status != "started":
+            raise ValueError(f"the file is {loan.status}; reopen it before changing it")
+        full_name = fields.pop("full_name", None)
+        if full_name is not None:
+            if not full_name.strip():
+                raise ValueError("a name is required")
+            party.full_name = full_name.strip()[:200]
+        self._apply_party_fields(party, fields)
+        if tax_id:
+            set_tax_id(party, tax_id)
+        if date_of_birth:
+            set_date_of_birth(party, date_of_birth)
+        self._touch(loan, now or utcnow())
+        audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
+              action="update_party", after={"party_id": party.id, "fields": sorted(fields),
+                                            "tax_id_given": bool(tax_id), "dob_given": bool(date_of_birth)})
+        return party
+
+    def remove_party(self, session: Session, loan: LoanFile, party: Party, *, actor: str,
+                     now: datetime | None = None) -> None:
+        if party.loan_file_id != loan.id:
+            raise ValueError("that party is not on this file")
+        self._touch(loan, now or utcnow())
+        audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
+              action="remove_party", before={"party_id": party.id, "role": party.role})
+        session.delete(party)
+
+    def remove_property(self, session: Session, loan: LoanFile, prop: Property, *, actor: str,
+                        now: datetime | None = None) -> None:
+        if prop.loan_file_id != loan.id:
+            raise ValueError("that property is not on this file")
+        self._touch(loan, now or utcnow())
+        audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
+              action="remove_property", before={"property_id": prop.id, "address": prop.address})
+        session.delete(prop)
+
     def add_property(self, session: Session, loan: LoanFile, *, actor: str, now: datetime | None = None,
                      **fields) -> Property:
-        self._touch(loan, now or utcnow())
+        if loan.status != "started":
+            raise ValueError(f"the file is {loan.status}; reopen it before changing it")
+        unknown = set(fields) - PROPERTY_FIELDS - _MONEY_FIELDS
+        if unknown:
+            raise ValueError(f"unknown property fields: {', '.join(sorted(unknown))}")
         values: dict[str, Any] = {}
         for k, v in fields.items():
-            if k in _MONEY_FIELDS:
-                values[f"{k}_cents"] = cents(v)
-            elif k in Property.__table__.columns.keys() and k not in ("id", "loan_file_id"):
-                values[k] = v
+            values[f"{k}_cents" if k in _MONEY_FIELDS else k] = cents(v) if k in _MONEY_FIELDS else v
         if values.get("state"):
-            values["state"] = str(values["state"]).upper()
+            values["state"] = _state(values["state"])
+        if values.get("zip") and not re.fullmatch(r"\d{5}(-\d{4})?", str(values["zip"])):
+            raise ValueError("ZIP must be 5 digits or ZIP+4")
+        if values.get("units") is not None and not 1 <= int(values["units"]) <= 10_000:
+            raise ValueError("units must be 1 to 10,000")
         if values.get("occupancy") and values["occupancy"] not in OCCUPANCY:
             raise ValueError(f"unknown occupancy {values['occupancy']}")
+        for k in ("address", "city", "property_type"):
+            if values.get(k) and len(str(values[k])) > {"address": 300, "city": 100, "property_type": 40}[k]:
+                raise ValueError(f"{k.replace('_', ' ')} is too long")
+        self._touch(loan, now or utcnow())
         prop = Property(loan_file_id=loan.id, **values)
         session.add(prop)
         session.flush()
@@ -291,10 +377,15 @@ class IntakePod(Pod):
             raise ValueError(f"unknown purpose {purpose}")
         if LOAN_TYPES.get(loan_type) != loan.section:
             raise ValueError(f"{loan_type} is not a {loan.section} loan type")
+        amount, cash = cents(requested_amount), cents(cash_out)
+        if not amount:
+            raise ValueError("the requested amount must be more than zero")
+        if term_months is not None and not 1 <= int(term_months) <= 480:
+            raise ValueError("term must be 1 to 480 months")
         self._touch(loan, now or utcnow())
         before = {"purpose": loan.purpose, "loan_type": loan.loan_type, "amount": loan.requested_amount_cents}
         loan.purpose, loan.loan_type = purpose, loan_type
-        loan.requested_amount_cents, loan.cash_out_cents = cents(requested_amount), cents(cash_out)
+        loan.requested_amount_cents, loan.cash_out_cents = amount, cash
         loan.term_months = term_months
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="set_request", before=before,
@@ -366,6 +457,8 @@ class IntakePod(Pod):
         return loan
 
     def reopen(self, session: Session, loan: LoanFile, *, actor: str, now: datetime | None = None) -> LoanFile:
+        if loan.status != "completed":
+            raise ValueError(f"only a completed file can be reopened; this one is {loan.status}")
         now = now or utcnow()
         loan.status, loan.completed_at = "started", None
         loan.last_activity_at, loan.follow_up_at = now, now + FOLLOW_UP_AFTER

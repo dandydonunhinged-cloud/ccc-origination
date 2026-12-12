@@ -152,3 +152,43 @@ def test_cents():
     for bad in ("-5", "abc", "1.234", True):
         with pytest.raises(ValueError):
             cents(bad)
+
+
+def test_review_fixes_validate_before_changing_anything(session, registry, company):
+    lead_to_application(session, registry, company)
+    intake, loan = registry.get("intake"), session.scalars(select(LoanFile)).one()
+    before = loan.follow_up_at
+    for bad in (dict(tax_id_enc="x"), dict(loan_file_id=999), dict(ownership_pct=150)):
+        with pytest.raises(ValueError):
+            intake.add_party(session, loan, role="guarantor", full_name="X", actor="owner",
+                             now=T0 + timedelta(days=1), **bad)
+    with pytest.raises(ValueError):
+        intake.add_property(session, loan, address="1 A St", state="Texas", actor="owner", now=T0 + timedelta(days=1))
+    with pytest.raises(ValueError):
+        intake.set_request(session, loan, purpose="purchase", loan_type="dscr", requested_amount="9" * 20,
+                           actor="owner", now=T0 + timedelta(days=1))
+    assert loan.follow_up_at == before and loan.loan_type is None
+    with pytest.raises(ValueError) as e:
+        intake.add_party(session, loan, role="guarantor", full_name="X", date_of_birth="1980-13-45", actor="owner")
+    assert "1980-13-45" not in str(e.value)
+    with pytest.raises(ValueError) as e:
+        cents("123-45-6789")
+    assert "6789" not in str(e.value)
+    with pytest.raises(ValueError):
+        intake.reopen(session, loan, actor="owner")
+
+
+def test_borrower_from_crm_can_be_completed_and_parties_removed(session, registry, company):
+    lead_to_application(session, registry, company)
+    intake, loan = registry.get("intake"), session.scalars(select(LoanFile)).one()
+    borrower = session.scalars(select(Party)).one()
+    intake.update_party(session, loan, borrower, credit_score_estimate=705, tax_id="123456789", actor="owner")
+    assert borrower.credit_score_estimate == 705 and borrower.tax_id_last4 == "6789"
+    assert "Pat Example: credit score estimate" not in intake.missing_facts(session, loan)
+    extra = intake.add_party(session, loan, role="co_borrower", full_name="Typo Name", actor="owner")
+    prop = intake.add_property(session, loan, address="5 Wrong St", actor="owner")
+    intake.remove_party(session, loan, extra, actor="owner")
+    intake.remove_property(session, loan, prop, actor="owner")
+    session.commit()
+    assert [p.full_name for p in intake.parties(session, loan)] == ["Pat Example"]
+    assert intake.properties(session, loan) == []

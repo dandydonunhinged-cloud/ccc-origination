@@ -23,6 +23,8 @@ from tmap.pods.closing.screens import build_closing_screens
 from tmap.pods.funding.screens import build_funding_screens
 from tmap.pods.comp.screens import build_comp_screens
 from tmap.pods.compliance.screens import build_licence_screens
+from tmap.pods.access.readiness_screens import build_readiness_screens
+from tmap.kernel import readiness
 from tmap.pods.lenders.screens import build_lenders_screens
 from tmap.pods.postclose.screens import build_postclose_screens
 from tmap.pods.reporting.screens import build_reporting_screens
@@ -38,6 +40,7 @@ from tmap.pods.site.routes import build_router as build_site_router
 def create_app(session_factory=None, registry=None) -> FastAPI:
     if session_factory is None:
         load_env()
+        readiness.startup_check()
         engine = make_engine()
         bootstrap.init_db(engine)
         session_factory = make_session_factory(engine)
@@ -99,6 +102,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     app.include_router(build_funding_screens(session_factory, registry, company_id))
     app.include_router(build_comp_screens(session_factory, registry, company_id))
     app.include_router(build_licence_screens(session_factory, registry, company_id))
+    app.include_router(build_readiness_screens(session_factory, registry, company_id))
     app.include_router(build_lenders_screens(session_factory, registry, company_id))
     app.include_router(build_postclose_screens(session_factory, registry, company_id))
     app.include_router(build_reporting_screens(session_factory, registry, company_id))

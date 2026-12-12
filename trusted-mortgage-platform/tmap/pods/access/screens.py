@@ -82,6 +82,7 @@ button.act,form.box button{font:inherit;font-weight:700;padding:.5rem .9rem;bord
 form.inline{display:inline;margin:0 .3rem .3rem 0}
 .hint{font-weight:400;color:#53616f;font-size:.88rem}
 .err{color:#9b1c1c;font-weight:700}
+.readiness li{margin:.5rem 0}.st-blocker{color:#9b1c1c}.st-warning{color:#8a5a00}.st-ok{color:#1a7f37}
 .ok{background:#e7f6ec;border:1px solid #9bd3ae;padding:.5rem .8rem;border-radius:.3rem}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem}
 dl.facts dt{font-weight:600}
@@ -145,7 +146,7 @@ NAV = [("Dashboard", "/admin", None), ("Leads", "/admin/leads", "leads.read"),
        ("Loans", "/admin/loans", "leads.read"), ("Tasks", "/admin/tasks", "tasks.read"), ("Prospects", "/admin/prospects", "leads.read"),
        ("Outreach", "/admin/outreach", "leads.read"), ("Compliance", "/admin/compliance", "leads.read"),
        ("Partners", "/admin/partners", "leads.read"), ("Lenders", "/admin/lenders", "leads.read"),
-       ("System", "/admin/system", "system.read")]
+       ("Readiness", "/admin/readiness", "leads.read"), ("System", "/admin/system", "system.read")]
 
 
 def respond(text: str, status: int = 200) -> HTMLResponse:

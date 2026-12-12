@@ -53,3 +53,20 @@ Which model builds and reviews what: `docs/model-routing.md`.
 See `docs/pods/README.md`. In short: a pod talks to other pods only through declared events,
 finds and corrects its own operational faults, escalates what it cannot correct once, and
 proposes (never self-applies) upgrades in a weekly review.
+
+## Going live
+
+Open **Readiness** in the staff console (`/admin/readiness`). It lists everything still standing between
+this install and taking real business-purpose loans, each with what to do and where:
+
+- **Business items** (any staff member can see them): company postal address, counsel-approved
+  business-purpose certification and consent wording, verified investor lenders, outreach template
+  approvals, staff second factors, open self-check faults. The company profile form is on the same page
+  (owner only).
+- **Server settings** (owners and admins only; names, never values): PostgreSQL, a valid encryption key,
+  secure cookies, no printed sign-in links, a real AI provider, an https public address and matching
+  allowed hosts, private object storage for documents, live email and text.
+
+Set `TMAP_ENV=production` on the live server. The web app and the worker then refuse to start while any
+server setting is marked *Must fix*, and say which ones, so an install can never quietly run with test
+settings. Development (the default) never blocks.

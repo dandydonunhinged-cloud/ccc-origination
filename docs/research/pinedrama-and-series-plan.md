@@ -16,10 +16,12 @@ Items marked **unverified** were not confirmed on a primary source and must be c
   4. After any first-release window, the vertical series goes to YouTube Shorts and Facebook Reels and
      the long cut goes public on YouTube.
 - Research agents run on a cheaper model, one agent at a time.
+- The series is an American history series, told in animation: how the country's systems evolved
+  from the founding onward. Everything else on the slate is a season inside it.
 
 ### Still open (owner: Don)
 1. Is DanDon Media a registered company? Drama Center is company-only.
-2. Which pilot: the space-race payback arc (research half done) or the Burr-Hamilton duel?
+2. Settled on 12 Dec: the series is American history. See section 6.
 3. A commercially licensed video model. The Studio only makes still keyframes, and the configured
    image model (Qwen-Image-2.1) is licensed for non-commercial use.
 4. Ollama Cloud key for cloud sessions: see section 8.
@@ -103,25 +105,37 @@ from one studio's write-up of the help pages (Dawnwood, November 2026) and Chine
 - News coverage is not public domain. Describing coverage is free; quoting it briefly for analysis is
   fair use, which is a defence, not a permission. A reporter quoting King does not clear King's words.
 
-## 6. The series: "Who Paid for That?"
+## 6. The series: American history in animation
 
-Shape of each arc: the claim everyone has heard, where it came from, who challenged it, what survives.
+Decided: one American history series, retelling the American story in animation and showing how its
+systems evolved since the founding. Each season is one self-contained arc of 30 or more one-minute
+episodes. Fact-based seasons run under DanDon Media. Any season with invented dialogue runs under the
+separate dramatization brand.
 
-Proposed first season, 30 episodes:
-1. The space-race payback claim (5 to 6)
-2. What Sputnik built: chips, the Internet, GPS (8 to 10)
-3. The myths: Velcro, Teflon, Tang, the pen (3 to 4)
-4. Fighter jets: the F-16 and the F-35 (5 to 6)
-5. Privatizing space: what we saved and what we gave up (5 to 6)
+Seasons, ordered by platform risk (lowest first):
+1. The founding and how the systems were built (low: public domain records, all dead). Candidate
+   opening arcs: the fight over the Bill of Rights, the Burr-Hamilton duel told from each side.
+2. "Who Paid for That?": the space race and what federal spending built (low: government records).
+   Research is half done, see section 7. Arcs: the payback claim (5 to 6 episodes), what Sputnik
+   built: chips, the Internet, GPS (8 to 10), the myths: Velcro, Teflon, Tang, the pen (3 to 4),
+   fighter jets: the F-16 and F-35 (5 to 6), privatizing space (5 to 6).
+3. Watergate (low to medium: tapes and transcripts are government records).
+4. Civil rights, 1940s to 1960s, and the split after 1965 (medium: King speech licensing; tell the
+   speech through how it was built and how the press covered it).
+5. Why some amendments may need amending (medium: it is an argument, show it as made by the people
+   involved).
+6. Trump (high on PineDrama: living sitting official, unknown political review, no paid promotion).
+   Keep on existing channels until the Drama Center rules are read.
 
-Other slate ideas, ordered by platform risk: how America's systems evolved (low), Watergate (low to
-medium, tapes and transcripts are government records), civil rights 1940s to 60s (medium, King
-licensing), why some amendments may need amending (medium, it is an argument), Trump (high on
-PineDrama: living sitting official, unknown political review, no paid promotion).
+Shape of each arc: the claim or story everyone has heard, where it came from, who challenged it, what
+survives. Each episode ends on the next contradiction.
 
-Thesis line that survives fact-check: "The government was the customer nobody else would be, and the
-industries that followed were built on that." Hold "federal spending creates a net surplus" as the
-question, not the premise.
+Thesis line for season 2 that survives fact-check: "The government was the customer nobody else would
+be, and the industries that followed were built on that." Hold "federal spending creates a net
+surplus" as the question, not the premise.
+
+Not yet decided: which season is produced first. Season 2 has the most research in hand; season 1 is
+chronologically first and carries the least platform risk.
 
 ## 7. Evidence file for the first arcs
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `funding` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-04-17 |
 | Layer | respiratory |
 | Section | shared |
@@ -15,8 +15,12 @@ Brokered, table-funded and own-name closings, warehouse line and sale to the inv
 ## Scope
 
 - Channel per loan
-- Warehouse advances and payoff
-- Investor commitment and purchase advice
+- Right-to-cancel hold on disbursement
+- Wire checked against the verified details
+- Warehouse advances, line limit and payoff with interest
+- Investor commitment required before own-name funding
+- Purchase advice compared with the commitment
+- Rescission recorded and followed up
 
 ## Pod before
 
@@ -41,6 +45,7 @@ Emits:
 
 - Warehouse advances past their dwell limit
 - Purchase advice that does not match the commitment
+- Commitments expiring before the loan is sold
 
 ## Corrects automatically
 
@@ -49,10 +54,14 @@ Emits:
 ## Weekly review
 
 - Dwell time on the line
+- Line usage
+- Days from closing to funding
 
 ## Done when
 
 - Every advance is matched to a payoff
+- No loan funds before the right to cancel ends
+- No own-name loan funds without an investor commitment
 
 ## Carried over from
 

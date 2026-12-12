@@ -29,7 +29,7 @@ The system is built as pods. Each has its own plan, linked below, generated from
 | 2027-03-20 | [Underwriting: consumer residential](underwriting_consumer.md) | consumer | partial |
 | 2027-04-03 | [Consumer disclosures and reporting](disclosures.md) | consumer | partial |
 | 2027-04-10 | [Closing](closing.md) | shared | partial |
-| 2027-04-17 | [Funding and loan sale](funding.md) | shared | planned |
+| 2027-04-17 | [Funding and loan sale](funding.md) | shared | partial |
 | 2027-04-24 | [Compensation ledger](comp.md) | shared | planned |
 | 2027-05-01 | [Agents and partners](partners.md) | shared | planned |
 | 2027-05-08 | [Post-close and servicing handoff](postclose.md) | shared | planned |

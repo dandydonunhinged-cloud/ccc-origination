@@ -237,6 +237,39 @@ class LendersPod(Pod):
               action="verify", before=before, after={"status": "verified", "source": row.source})
         return row
 
+    def verify_guideline(self, session: Session, tier_id: int, *, verified_by: str, source: str,
+                         rules: dict | None = None, now: datetime | None = None) -> GuidelineTier:
+        """Verifies a guideline tier, optionally with figures the person corrected while checking.
+
+        With no `rules`, or rules equal to the stored ones, this is verify() with a stricter source (at least
+        10 characters). With different rules, the stored row is left as it was: a new version carrying the
+        corrected figures is recorded (and a correction entry written to the audit log with the old figures),
+        then verified, which retires the old version. History is therefore never overwritten. `rules` is the
+        full set of figures, not a patch. Returns the row that is now verified."""
+        who, src = (verified_by or "").strip(), (source or "").strip()
+        if not who or len(src) < 10:
+            raise ValueError("verification needs the person's name and a source of at least 10 characters, "
+                             "for example 'Rate sheet dated 2027-01-04, page 3'")
+        tier = session.get(GuidelineTier, tier_id)
+        if tier is None or tier.status == "retired":
+            raise ValueError("no such row, or it is retired")
+        if rules is not None and GuidelineRules(**rules) != GuidelineRules(**tier.rules):
+            now = now or utcnow()
+            program = session.get(Program, tier.program_id)
+            old = GuidelineRules(**tier.rules).model_dump(mode="json", exclude_none=True)
+            new = GuidelineRules(**rules).model_dump(mode="json", exclude_none=True)
+            changed = sorted(k for k in set(old) | set(new) if k != "notes" and old.get(k) != new.get(k))
+            line = (f"Corrected when verified by {who} on {now.date()}: "
+                    + ", ".join(f"{k} {old.get(k, 'not stated')} -> {new.get(k, 'not stated')}" for k in changed))
+            notes = (new["notes"] + " | " if new.get("notes") else "") + line
+            new["notes"] = notes[-2000:]
+            replacement = self.add_guideline(session, program, new, source=src, actor=who, name=tier.name)
+            audit(session, company_id=self._company_of(session, replacement), actor=who, entity="guideline",
+                  entity_id=replacement.id, action="correct_on_verify",
+                  before={"replaces": tier.id, "rules": old}, after={"rules": replacement.rules, "changed": changed})
+            tier = replacement
+        return self.verify(session, "guideline", tier.id, verified_by=who, source=src, now=now)
+
     def _company_of(self, session: Session, row) -> int:
         lender_id = row.lender_id if isinstance(row, Compensation) else session.get(Program, row.program_id).lender_id
         return session.get(Lender, lender_id).company_id

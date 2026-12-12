@@ -323,3 +323,50 @@ def test_real_files_import_nothing_usable(session, company, registry, pod):
     assert session.query(Lender).count() > 100 and counts["lenders_created"] > 100
     assert pod.usable_tiers(session, company.id, T0) == []
     assert all(t.status == "unverified" for t in session.scalars(select(GuidelineTier)))
+
+
+# -- verify_guideline: verification with figures corrected on the spot -----------------------------
+def test_verify_guideline_without_changes_is_a_plain_verification(session, company, pod, program):
+    t = tier(session, pod, program, min_fico=680)
+    done = pod.verify_guideline(session, t.id, verified_by="Pat", source="Rate sheet 2026-12-01 p3",
+                                rules={"min_fico": 680}, now=T0)
+    assert done.id == t.id and done.status == "verified" and is_usable(done, T0)
+    assert session.scalars(select(AuditLog).where(AuditLog.action == "correct_on_verify")).all() == []
+
+
+def test_verify_guideline_with_changes_versions_and_audits(session, company, pod, program):
+    t = tier(session, pod, program, min_fico=680, max_ltv=75, notes="from the old files")
+    done = pod.verify_guideline(session, t.id, verified_by="Pat", source="Rate sheet 2026-12-01 p3",
+                                rules={"min_fico": 700, "max_ltv": 75, "notes": "from the old files"}, now=T0)
+    session.commit()
+    assert done.id != t.id and done.version == 2 and done.rules["min_fico"] == 700
+    assert done.rules["notes"].startswith("from the old files | Corrected when verified by Pat on 2026-12-07")
+    assert t.status == "retired" and is_usable(done, T0)
+    log = session.scalars(select(AuditLog).where(AuditLog.action == "correct_on_verify")).one()
+    assert log.actor == "Pat" and log.before == {"replaces": t.id, "rules": {"min_fico": 680, "max_ltv": "75",
+                                                                              "notes": "from the old files"}}
+    assert log.after["changed"] == ["min_fico"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"source": "short"}, {"source": "  "}, {"verified_by": " "}, {"source": "carried over: old.json file"},
+    {"rules": {"min_fico": 100}}, {"rules": {"made_up": 1}}, {"rules": {"loan_min": 9, "loan_max": 1}},
+])
+def test_verify_guideline_rejects_bad_input_and_changes_nothing(session, company, pod, program, kwargs):
+    t = tier(session, pod, program, min_fico=680)
+    args = {"verified_by": "Pat", "source": "Rate sheet 2026-12-01 p3", "rules": {"min_fico": 690}, **kwargs}
+    with pytest.raises(ValueError):
+        pod.verify_guideline(session, t.id, now=T0, **args)
+        session.flush()
+    session.rollback()
+    assert session.scalars(select(GuidelineTier)).all() == [t] and t.status == "unverified" and t.rules == {"min_fico": 680}
+
+
+def test_verify_guideline_refuses_a_retired_or_missing_row(session, company, pod, program):
+    t = tier(session, pod, program)
+    verify(session, pod, "guideline", t)
+    newer = tier(session, pod, program, max_ltv=70)
+    verify(session, pod, "guideline", newer)
+    for row_id in (t.id, 9999):
+        with pytest.raises(ValueError, match="retired"):
+            pod.verify_guideline(session, row_id, verified_by="Pat", source="Rate sheet 2026-12-01 p3", now=T0)

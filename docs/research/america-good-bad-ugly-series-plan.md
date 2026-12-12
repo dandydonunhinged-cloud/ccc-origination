@@ -45,8 +45,8 @@ Rules for every season:
 ## The look (set by Don, 12 Dec)
 
 Season 1 is photorealistic, not stylised animation. Faces are built from public domain period
-portraits. No "reenactment" card: nobody mistakes 1787 for footage. The platform's AI checkbox at
-upload still gets ticked. Seasons with living people: decide the look when they are planned.
+portraits. The scenes are called "recreations", in the description and credits. The platform's AI
+checkbox at upload still gets ticked. Seasons with living people: decide the look when they are planned.
 Priced 12 Dec on the connected vidIQ generator: 374 credits for one narrated one-minute episode
 (about 11,200 for 30); the account held 150. A 20-second test costs 134. Not started.
 

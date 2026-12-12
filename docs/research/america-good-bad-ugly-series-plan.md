@@ -149,8 +149,10 @@ Candidate arcs, all unverified: winning the Cold War and losing the common enemy
 factory towns it emptied; the 1970s primary reforms that took nominations from party leaders; the
 civil rights victories and the party realignment after them; the end of the broadcast fairness rule,
 cable and social media; television fame as a path to office.
-Platform: a living sitting official, so highest risk on PineDrama and no paid promotion on TikTok.
-Plan it for the existing channels and Patreon first.
+Decided: Patreon only. It is not uploaded to PineDrama, TikTok, YouTube or Facebook, so it is the
+members' exclusive and sits outside any PineDrama exclusivity or first-release term. Format: the long
+horizontal cut, since nothing ties it to one-minute episodes. Public channels may carry short teasers
+that point to it; under TikTok's political ad ban those cannot be paid promotions.
 
 ## Checks before scripting
 

@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
+from tmap.kernel.envfile import load_env
 from tmap import bootstrap
 from tmap.kernel import bus
 from tmap.kernel.db import make_engine, make_session_factory
@@ -18,6 +19,7 @@ from tmap.pods.site.routes import build_router as build_site_router
 
 def create_app(session_factory=None, registry=None) -> FastAPI:
     if session_factory is None:
+        load_env()
         engine = make_engine()
         bootstrap.init_db(engine)
         session_factory = make_session_factory(engine)

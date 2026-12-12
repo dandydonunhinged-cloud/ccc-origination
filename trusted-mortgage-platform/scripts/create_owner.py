@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tmap import bootstrap  # noqa: E402
 from tmap.kernel.db import make_engine, make_session_factory  # noqa: E402
+from tmap.kernel.envfile import load_env  # noqa: E402
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -19,6 +20,7 @@ if __name__ == "__main__":
     ap.add_argument("--name", required=True)
     ap.add_argument("--nmls", help="personal NMLS number; stored, not shown publicly")
     args = ap.parse_args()
+    load_env()
     password = getpass.getpass("Password (12+ characters): ")
     if password != getpass.getpass("Again: "):
         sys.exit("passwords do not match")

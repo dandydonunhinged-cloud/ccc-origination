@@ -94,3 +94,15 @@ def test_usage_summary(session, company):
         router.ask(session, AIRequest(task="extract", prompt="x"), pod="t", company_id=company.id)
     [row] = [r for r in usage_summary(session, T0) if r["provider"] == "sandbox"]
     assert row["calls"] == 2 and row["failed"] == 0
+
+
+def test_env_file_fills_only_missing_values(tmp_path, monkeypatch):
+    from tmap.kernel.envfile import load_env
+    f = tmp_path / ".env"
+    f.write_text("# comment\nAPEX_URL=http://127.0.0.1:11434\nTMAP_TEST_KEEP='new'\nnot a line\n")
+    monkeypatch.delenv("APEX_URL", raising=False)
+    monkeypatch.setenv("TMAP_TEST_KEEP", "old")
+    assert load_env(f) == ["APEX_URL"]
+    import os
+    assert os.environ["APEX_URL"] == "http://127.0.0.1:11434" and os.environ["TMAP_TEST_KEEP"] == "old"
+    monkeypatch.delenv("APEX_URL")

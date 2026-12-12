@@ -1,0 +1,80 @@
+# Running the platform on the owner's machine, with APEX
+
+The cloud build cannot reach APEX, because APEX runs on the owner's computer. This folder lets the computer
+install and run the platform itself, check APEX, and send the result back to the cloud build.
+
+## For the owner
+
+Open Claude Code on the computer where APEX runs, in any folder, and paste the prompt from the next section.
+Or run these steps yourself:
+
+```powershell
+git clone https://github.com/dandydonunhinged-cloud/ccc-origination.git   # skip if already cloned
+cd ccc-origination
+git fetch origin claude/keen-babbage-j09qge
+git checkout claude/keen-babbage-j09qge
+cd trusted-mortgage-platform
+powershell -ExecutionPolicy Bypass -File local\install.ps1
+.venv\Scripts\python.exe scripts\create_owner.py --email you@example.com --name "Your Name"
+powershell -ExecutionPolicy Bypass -File local\start.ps1        # then open http://127.0.0.1:8000/admin
+```
+
+On macOS, Linux or WSL, run `bash local/install.sh` instead.
+
+## Prompt for the local Claude Code session
+
+> You are on the owner's own computer, where the APEX router and Ollama run. Set up the Trusted Mortgage
+> Platform here and connect it to APEX. Work in the `ccc-origination` repository on branch
+> `claude/keen-babbage-j09qge` (clone it from github.com/dandydonunhinged-cloud/ccc-origination if it is
+> not on this machine, otherwise fetch and check out that branch). Then:
+>
+> 1. In `trusted-mortgage-platform`, run `powershell -ExecutionPolicy Bypass -File local\install.ps1`
+>    (`bash local/install.sh` if this is not Windows). Fix anything that stops it, such as a missing Python
+>    3.12+. Do not change application code to make tests pass. If a test fails, stop and report it.
+> 2. Find out how APEX is served on this machine. Read `apex_backend.py` and `apex_router.py`, wherever
+>    they live, to learn the host, the port, and whether APEX accepts Ollama's `POST /api/chat`
+>    (`{"model", "messages", "stream": false}` returning `{"message": {"content"}}`).
+>    - If APEX accepts that request, set `APEX_URL` in `trusted-mortgage-platform\.env` to APEX's own
+>      address, so calls go through APEX's routing.
+>    - If APEX does not accept it, keep `APEX_URL` pointing at Ollama (`http://127.0.0.1:11434`). Then write
+>      down APEX's real request and response shape for `/api/llm/route` in
+>      `local-reports\apex-interface.md`: method, path, port, a sample request and a sample response, with
+>      no keys or personal data.
+> 3. Run `.venv\Scripts\python.exe scripts\apex_check.py --write`. If some route models are missing,
+>    look at `similar_installed` in the output and say which installed models should replace them. Do not
+>    pull large models without asking the owner.
+> 4. Commit only `trusted-mortgage-platform/local-reports/apex-check.json` and
+>    `local-reports/apex-interface.md` (if written), and push to `claude/keen-babbage-j09qge`. Never commit
+>    `.env`, the database file, keys or logs. If the push is rejected, run
+>    `git pull --no-rebase origin claude/keen-babbage-j09qge` and push again.
+> 5. Report back in plain words: whether install and tests passed, where APEX answers, which models
+>    worked, and anything the owner has to decide.
+
+## What the scripts do
+
+| Step | install.ps1 / install.sh |
+|---|---|
+| Python | Finds Python 3.12 or newer, or stops and says to install it |
+| Packages | Creates `.venv` and installs the platform with its test tools |
+| Settings | Writes `.env` with a new encryption key, a local SQLite database, plain-http sign-in for this machine only, and `APEX_URL` if Ollama/APEX answers on port 11434. Existing values are never overwritten |
+| Tests | Runs the full test suite and stops if anything fails |
+| APEX | Runs `scripts/apex_check.py --write`, which saves `local-reports/apex-check.json` |
+
+`start.ps1` starts the background worker and the web app together. Ctrl+C stops both.
+
+## Changing which APEX model a task uses
+
+The defaults are in `tmap/kernel/ai.py` (`DEFAULT_ROUTES`). To change them for the company without touching
+code, store an `ai_routes` setting. For example, to use `gpt-oss:120b` for classification:
+
+```json
+{"classify": [{"provider": "apex", "model": "gpt-oss:120b"},
+              {"provider": "claude", "model": "claude-haiku-5-5", "effort": "low"}]}
+```
+
+## Safety
+
+- `.env` holds the encryption key. It is ignored by git and must never be committed or shared.
+- `local-reports/` is committed, so it must only ever hold model names, timings and errors.
+- Until the licence is active, nothing sends real email or texts. Outreach stays in sandbox mode on this
+  machine too.

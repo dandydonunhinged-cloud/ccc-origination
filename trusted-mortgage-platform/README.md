@@ -32,6 +32,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 First owner account: `python scripts/create_owner.py --email you@example.com --name "Your Name"`.
 
+## On the owner's machine (with APEX)
+
+See `local/README.md`: one install script, an APEX check, and a prompt for a local Claude Code session.
+
 ## Rules
 
 Which model builds and reviews what: `docs/model-routing.md`.

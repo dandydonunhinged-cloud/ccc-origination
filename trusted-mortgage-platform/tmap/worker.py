@@ -7,12 +7,14 @@ import time
 from tmap import bootstrap
 from tmap.kernel import bus, sentinel
 from tmap.kernel.db import make_engine, make_session_factory
+from tmap.kernel.envfile import load_env
 
 log = logging.getLogger("tmap.worker")
 DISPATCH_EVERY, CHECK_EVERY, OPTIMIZE_POLL = 5, 300, 3600
 
 
 def main() -> None:
+    load_env()
     logging.basicConfig(level=logging.INFO)
     engine = make_engine()
     bootstrap.init_db(engine)

@@ -1,0 +1,129 @@
+# America: The Good, the Bad and the Ugly (series plan, draft 1)
+
+Status: planning draft, 12 Dec 2026. Episode facts below are from general knowledge and have NOT been
+through research or fact-check. Every episode goes through the Studio's research and standards stages
+before a script is locked. Companion file: `pinedrama-and-series-plan.md`.
+
+## The framing
+
+One umbrella series. Each season takes one American story and tells it in three acts of ten
+one-minute episodes:
+
+- **The Good:** what was achieved, told through the people who did it.
+- **The Bad:** what it cost and where it failed, told through the record.
+- **The Ugly:** what was hidden, denied or left out of the version everyone learned.
+
+Rules for every season:
+- Same events can appear in more than one act, seen from a different participant.
+- Each episode: a hook in the first three seconds, one documented event, a tease of the next.
+- The last episode of each act ends on the fact that opens the next act.
+- No act gets the last word. Episode 30 states what is settled and what is still argued.
+- Fact-based seasons run under DanDon Media. Any invented dialogue moves the season to the
+  dramatization brand with its notice.
+
+## The title
+
+Titles are not protected by copyright, and "the good, the bad and the ugly" is in common use as a
+phrase. The remaining risk is trademark: check for an existing series, channel or registered mark with
+the same name before committing. Not legal advice. Fallbacks if the check finds a conflict:
+"America, Unedited", "The Whole Record", "Three Sides of America".
+
+## Season 1: The Founding (1783 to 1807)
+
+Sources: public domain. Madison's convention notes, the Federalist and Anti-Federalist papers,
+letters, statutes, court opinions, newspapers of the period.
+
+### Act 1, The Good
+1. Philadelphia, May 1787: the delegates meet with orders only to revise, and write a new government.
+2. The big states against the small states, and the convention nearly breaks up.
+3. The Connecticut Compromise: two houses, two kinds of representation.
+4. Why they split power three ways.
+5. September 1787: 39 sign, and several refuse.
+6. The ratification fight: the Federalist essays and the papers that answered them.
+7. The price of ratification: a promised bill of rights.
+8. Madison writes the amendments he had argued were unnecessary. Ratified 1791.
+9. 1801: a tied election goes to the House, and power changes parties without violence.
+10. Marbury v. Madison, 1803: the Court claims the power to strike down a law.
+
+### Act 2, The Bad
+11. The three-fifths clause: how the count was bargained.
+12. The slave trade is protected until 1808.
+13. The fugitive slave clause, and the 1793 act that enforced it.
+14. Who could vote: property, sex and race, state by state.
+15. New Jersey lets some women vote, then takes it away in 1807.
+16. Shays' Rebellion: indebted veterans against the courts.
+17. The Whiskey Rebellion: the new government marches on its own citizens.
+18. The Alien and Sedition Acts, 1798: editors jailed for criticising the president.
+19. The treaties signed with Native nations in these years, and what became of them.
+20. What the delegates said in private about the compromise they had made.
+
+### Act 3, The Ugly
+21. Newburgh, 1783: unpaid officers talk of turning the army on Congress.
+22. Ona Judge escapes the president's household, and Washington tries to get her back.
+23. Jefferson and Sally Hemings: the 1802 accusation, the 1998 DNA study, what Monticello now says.
+24. The newspaper war: what the founders paid editors to print about each other.
+25. Hamilton and Burr: fifteen years of grievances.
+26. Weehawken, July 1804, as Hamilton's second told it.
+27. The same morning, as Burr's second told it.
+28. What the two accounts cannot both be true about.
+29. Burr on trial for treason, 1807.
+30. What is settled, what is still argued, and what the next season picks up.
+
+## Season 2: The Space Race (1957 to today)
+
+Sources: government records. NASA histories and reports, congressional hearings, GAO and inspector
+general audits, the accident commission reports. Research in hand: section 7 of the companion file.
+
+### Act 1, The Good
+1. October 1957: Sputnik, and a country that thought it was ahead.
+2. 1958: Congress creates NASA and ARPA within months.
+3. May 1961: Kennedy asks Congress for the Moon.
+4. The chip nobody would buy at $50, and the customer that bought it anyway.
+5. Apollo 8, December 1968: the first people to leave Earth orbit.
+6. July 1969: the landing.
+7. Apollo 13: the failure that became the rescue.
+8. From ARPA's network to the Internet.
+9. GPS: a military system the whole economy now runs on.
+10. The camera in your phone started at a NASA lab.
+
+### Act 2, The Bad
+11. January 1967: three astronauts die on the pad in the Apollo 1 fire.
+12. What the investigation found about the capsule.
+13. The bill: what Apollo cost, and what was cut to pay for it.
+14. "Seven dollars back for every dollar": where the number came from.
+15. The fourteen-to-one study, and the auditors who could not reproduce it.
+16. The myths: Velcro, Teflon, Tang and the pen.
+17. Challenger, 1986: the engineers who warned the night before.
+18. Columbia, 2003: the same lesson, seventeen years later.
+19. 2011 to 2020: paying Russia for every seat to orbit.
+20. Two modern studies, two opposite answers on whether it paid off.
+
+### Act 3, The Ugly
+21. Operation Paperclip: how the German rocket engineers came to America.
+22. Where the V-2 was built, and by whom.
+23. What the files said, and what was left out of them.
+24. The women who did the math at Langley, behind a "colored computers" sign.
+25. July 1969: a civil rights march arrives at the launch site.
+26. The senators who called it a moondoggle, and what they wanted the money for.
+27. Handing the rockets to private companies: what the audits say was saved.
+28. What the same audits say was given up.
+29. June 2025: one man threatens to ground America's only crew capsule.
+30. What is settled, what is still argued, and what the next season picks up.
+
+## Seasons to plan next (same three-act shape)
+
+- **Watergate.** Good: the reporters, the judge, the committee, the system holding. Bad: the break-in,
+  the cover-up, the enemies list. Ugly: the tapes in the president's own words, and the pardon.
+- **Civil rights, 1940s to 1960s.** Good: the legal campaign, Montgomery, the 1964, 1965 and 1968
+  acts. Bad: the violence and the resistance. Ugly: the FBI's campaign against King, and the
+  movement's own split after 1965. King's speeches told through how they were written and how the
+  press covered them, with his own words kept to a phrase or two.
+- **The amendments.** One amendment per arc: what it fixed, what it broke, what it no longer fits.
+
+## Checks before scripting
+
+- Verify every date, name and figure above against a primary source.
+- Episode 19 of season 1 needs specific treaties chosen in research; it is a placeholder.
+- Episode 23 of season 1: use Monticello's published position and the 1998 study as the sources.
+- Episode 29 of season 2 involves a living person: state only what the record shows.
+- Run the title check.

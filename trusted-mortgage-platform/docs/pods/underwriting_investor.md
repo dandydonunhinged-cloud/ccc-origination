@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `underwriting_investor` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-02-27 |
 | Layer | brain |
 | Section | investor-commercial |

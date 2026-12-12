@@ -198,7 +198,7 @@ PODS: tuple[PodSpec, ...] = (
     ),
     PodSpec(
         "underwriting_investor", "Underwriting: investor and commercial", "brain", "investor-commercial",
-        "2027-02-27", "planned",
+        "2027-02-27", "partial",
         "Fully underwrites business-purpose files to the chosen lender's guidelines.",
         ("DSCR, bridge, fix and flip, construction, portfolio, commercial", "Findings with sources",
          "Predicted conditions from the playbooks", "Lender-ready package"),

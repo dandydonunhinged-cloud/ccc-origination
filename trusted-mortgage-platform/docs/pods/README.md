@@ -20,7 +20,7 @@ The system is built as pods. Each has its own plan, linked below, generated from
 | 2026-12-24 | [Prospecting](prospecting.md) | shared | partial |
 | 2026-12-28 | [Public site and content](site.md) | shared | partial |
 | 2027-01-16 | [Lender and product data](lenders.md) | shared | partial |
-| 2027-01-23 | [Loan intake and application](intake.md) | shared | planned |
+| 2027-01-23 | [Loan intake and application](intake.md) | shared | partial |
 | 2027-01-30 | [Eligibility and pricing](pricing.md) | shared | planned |
 | 2027-02-13 | [Documents](documents.md) | shared | planned |
 | 2027-02-27 | [Underwriting: investor and commercial](underwriting_investor.md) | investor-commercial | planned |

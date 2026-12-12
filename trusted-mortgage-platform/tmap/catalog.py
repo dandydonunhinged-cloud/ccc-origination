@@ -156,7 +156,7 @@ PODS: tuple[PodSpec, ...] = (
                       "clickclickclose-api/LENDER_ROUTING_MATRIX.json", "mortgage-deals/products.py"),
     ),
     PodSpec(
-        "intake", "Loan intake and application", "memory+nervous", "shared", "2027-01-23", "planned",
+        "intake", "Loan intake and application", "memory+nervous", "shared", "2027-01-23", "partial",
         "Turns a qualified lead into a loan file.",
         ("Borrower, entity, guarantor, property and loan request", "One loan across several properties",
          "Investor and commercial deal intake", "Consumer application (URLA 1003 data set)"),

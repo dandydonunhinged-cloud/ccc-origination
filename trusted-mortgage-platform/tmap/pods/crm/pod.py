@@ -176,6 +176,12 @@ class CrmPod(Pod):
                             .order_by(Contact.id)).first()
         return self.contact_card(session, c.id) if c else None
 
+    def lead_summary(self, session: Session, lead_id: int) -> dict:
+        lead = session.get(Lead, lead_id)
+        c = session.get(Contact, lead.contact_id)
+        return {"lead_id": lead.id, "segment": lead.segment, "state": lead.state, "contact_id": c.id,
+                "full_name": c.full_name, "email": c.email, "phone": c.phone}
+
     def match_addresses(self, session: Session, company_id: int, emails: set[str],
                         phones: set[str]) -> dict[str, int]:
         """Bulk lookup: address -> contact id, for the addresses that belong to a contact."""

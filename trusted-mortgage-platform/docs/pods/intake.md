@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `intake` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-01-23 |
 | Layer | memory+nervous |
 | Section | shared |

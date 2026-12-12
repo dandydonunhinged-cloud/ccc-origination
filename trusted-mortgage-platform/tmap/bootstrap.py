@@ -11,6 +11,7 @@ from tmap.pods.access.pod import AccessPod
 from tmap.pods.capture.pod import CapturePod
 from tmap.pods.compliance.pod import CompliancePod
 from tmap.pods.crm.pod import CrmPod
+from tmap.pods.intake.pod import IntakePod
 from tmap.pods.lenders.pod import LendersPod
 from tmap.pods.outreach.pod import OutreachPod
 from tmap.pods.prospecting.pod import ProspectingPod
@@ -22,7 +23,7 @@ DEFAULT_COMPANY = ("tmat", "Trusted Mortgage Advisors of Texas")
 def build_registry() -> Registry:
     registry = Registry()
     for pod in (KernelPod(), AccessPod(), CapturePod(), CrmPod(), CompliancePod(), OutreachPod(),
-                ProspectingPod(), SitePod(), LendersPod()):
+                ProspectingPod(), SitePod(), LendersPod(), IntakePod()):
         registry.register(pod)
     problems = registry.validate()
     if problems:

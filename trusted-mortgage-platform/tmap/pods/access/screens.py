@@ -141,7 +141,7 @@ class Ctx:
 NAV = [("Dashboard", "/admin", None), ("Leads", "/admin/leads", "leads.read"),
        ("Loans", "/admin/loans", "leads.read"), ("Tasks", "/admin/tasks", "tasks.read"), ("Prospects", "/admin/prospects", "leads.read"),
        ("Outreach", "/admin/outreach", "leads.read"), ("Compliance", "/admin/compliance", "leads.read"),
-       ("Partners", "/admin/partners", "leads.read"),
+       ("Partners", "/admin/partners", "leads.read"), ("Lenders", "/admin/lenders", "leads.read"),
        ("System", "/admin/system", "system.read")]
 
 

@@ -147,17 +147,18 @@ def test_bad_terms_are_refused_and_nothing_changes(staff, session, pc, loan):
 
 
 def test_a_payoff_cancels_the_triggers_and_closes_the_forms(staff, session, pc, loan):
-    for bad in ({"reason": " "}, {"paid_off_on": ""}, {"paid_off_on": "yesterday"}):
-        assert post(staff, page_url(loan) + "/payoff", **{"paid_off_on": "2027-03-01", "reason": "Sold", **bad}
+    for bad in ({"reason": " "}, {"paid_off_on": ""}, {"paid_off_on": "yesterday"},
+                {"paid_off_on": "2027-04-01"}, {"paid_off_on": "2026-11-01"}):
+        assert post(staff, page_url(loan) + "/payoff", **{"paid_off_on": "2026-12-20", "reason": "Sold", **bad}
                     ).status_code == 400
     assert record(session, pc, loan).status == "active"
-    r = post(staff, page_url(loan) + "/payoff", paid_off_on="2027-03-01", reason="Property <sold>")
+    r = post(staff, page_url(loan) + "/payoff", paid_off_on="2026-12-20", reason="Property <sold>")
     assert r.status_code == 303 and r.headers["location"].endswith("?msg=payoff")
     page = staff.get(r.headers["location"]).text
     assert "Payoff recorded" in page and "Paid off" in page and "Property &lt;sold&gt;" in page
     assert "Update the terms" not in page and "Record a payoff" not in page
     assert all(t.status == "cancelled" for t in pc.triggers(session, loan.id))
-    again = post(staff, page_url(loan) + "/payoff", paid_off_on="2027-03-02", reason="again")
+    again = post(staff, page_url(loan) + "/payoff", paid_off_on="2026-12-21", reason="again")
     assert again.status_code == 400 and "already paid off" in again.text
     assert post(staff, page_url(loan) + "/terms", **terms_fields()).status_code == 400
 

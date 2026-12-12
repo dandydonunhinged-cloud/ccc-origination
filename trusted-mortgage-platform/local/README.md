@@ -72,6 +72,15 @@ code, store an `ai_routes` setting. For example, to use `gpt-oss:120b` for class
               {"provider": "claude", "model": "claude-haiku-5-5", "effort": "low"}]}
 ```
 
+## Document storage
+
+On this machine documents stay in the local `storage/` folder (`TMAP_STORAGE=local`, the default). To use a bucket
+instead, set `TMAP_STORAGE=s3` and `TMAP_S3_ENDPOINT`, `TMAP_S3_BUCKET`, `TMAP_S3_ACCESS_KEY_ID`,
+`TMAP_S3_SECRET_ACCESS_KEY` (optional `TMAP_S3_REGION`, `TMAP_S3_PREFIX`, `TMAP_S3_SSE=1`) in `.env`.
+The bucket must be private with public access blocked. No CORS rules and no lifecycle rules are needed: downloads go
+through the app's signed links and retention is managed by the app. Run `python scripts/storage_check.py` to test it and
+`python scripts/migrate_storage.py [--dry-run]` to copy existing files. Full details are in the main README.
+
 ## Safety
 
 - `.env` holds the encryption key. It is ignored by git and must never be committed or shared.

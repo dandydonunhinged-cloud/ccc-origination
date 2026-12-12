@@ -5,8 +5,10 @@ encrypted with the platform key (TMAP_SECRET_KEY, through kernel.crypto), so rot
 key means re-wrapping small keys, never re-encrypting files. The stored name is random and says
 nothing about the borrower. A SHA-256 of the plain bytes is kept to detect tampering and duplicates.
 
-Backends: the local directory store here (TMAP_STORAGE_DIR, default ./storage). An object-store
-backend (S3-compatible) implements the same three methods: put, get, delete.
+Backends, chosen by make_store() from TMAP_STORAGE: `local` (default; a directory, TMAP_STORAGE_DIR,
+default ./storage) or `s3` (any S3-compatible bucket, see kernel/s3store.py). Both seal files with
+the same code here, so the bucket only ever holds ciphertext. Each implements put, get, delete,
+exists and stored.
 
 Signed links let a browser fetch one file for a few minutes without a session cookie on that URL;
 each link names the file, the person it was issued to and its expiry, and is HMAC-signed.
@@ -77,7 +79,58 @@ class Stored:
     size: int
 
 
-class LocalStore:
+def seal(data: bytes) -> tuple[bytes, str]:
+    """(nonce + AES-GCM ciphertext, wrapped file key) for one file, under a fresh random key."""
+    file_key = AESGCM.generate_key(bit_length=256)
+    nonce = secrets.token_bytes(12)
+    sealed = nonce + AESGCM(file_key).encrypt(nonce, data, None)
+    return sealed, crypto.encrypt(base64.b64encode(file_key).decode())
+
+
+def unseal(sealed: bytes, wrapped_key: str, sha256: str | None = None) -> bytes:
+    file_key = base64.b64decode(crypto.decrypt(wrapped_key))
+    data = AESGCM(file_key).decrypt(sealed[:12], sealed[12:], None)
+    if sha256 and hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("stored file does not match its recorded hash")
+    return data
+
+
+def new_key() -> str:
+    return secrets.token_hex(20)
+
+
+class Store:
+    """Shared put/get; a backend supplies _write/_read of the sealed bytes plus delete, exists, stored.
+
+    _read raises FileNotFoundError when the object is not there."""
+
+    def put(self, data: bytes) -> Stored:
+        sealed, wrapped = seal(data)
+        key = new_key()
+        self._write(key, sealed)
+        return Stored(key=key, wrapped_key=wrapped, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+
+    def get(self, key: str, wrapped_key: str, sha256: str | None = None) -> bytes:
+        return unseal(self._read(key), wrapped_key, sha256)
+
+    def _write(self, key: str, sealed: bytes) -> None:
+        raise NotImplementedError
+
+    def _read(self, key: str) -> bytes:
+        raise NotImplementedError
+
+    def delete(self, key: str) -> None:
+        raise NotImplementedError
+
+    def exists(self, key: str) -> bool:
+        raise NotImplementedError
+
+    def stored(self) -> list[tuple[str, float]]:
+        """(key, modified epoch seconds) of every stored file, for finding files no record points to."""
+        raise NotImplementedError
+
+
+class LocalStore(Store):
     def __init__(self, root: str | os.PathLike | None = None):
         self.root = Path(root or os.environ.get("TMAP_STORAGE_DIR", "storage"))
 
@@ -86,26 +139,15 @@ class LocalStore:
             raise ValueError("bad storage key")
         return self.root / key[:2] / key
 
-    def put(self, data: bytes) -> Stored:
-        file_key = AESGCM.generate_key(bit_length=256)
-        nonce = secrets.token_bytes(12)
-        sealed = nonce + AESGCM(file_key).encrypt(nonce, data, None)
-        key = secrets.token_hex(20)
+    def _write(self, key: str, sealed: bytes) -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
         tmp.write_bytes(sealed)
         os.replace(tmp, path)
-        return Stored(key=key, wrapped_key=crypto.encrypt(base64.b64encode(file_key).decode()),
-                      sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
-    def get(self, key: str, wrapped_key: str, sha256: str | None = None) -> bytes:
-        sealed = self._path(key).read_bytes()
-        file_key = base64.b64decode(crypto.decrypt(wrapped_key))
-        data = AESGCM(file_key).decrypt(sealed[:12], sealed[12:], None)
-        if sha256 and hashlib.sha256(data).hexdigest() != sha256:
-            raise ValueError("stored file does not match its recorded hash")
-        return data
+    def _read(self, key: str) -> bytes:
+        return self._path(key).read_bytes()
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -114,11 +156,25 @@ class LocalStore:
         return self._path(key).is_file()
 
     def stored(self) -> list[tuple[str, float]]:
-        """(key, modified time) of every stored file, for finding files no record points to."""
         if not self.root.is_dir():
             return []
         return [(f.name, f.stat().st_mtime) for f in self.root.glob("??/*")
                 if f.is_file() and f.name.isalnum()]
+
+
+class StorageConfigError(RuntimeError):
+    """The storage settings are incomplete or unknown; raised at start-up, never mid-request."""
+
+
+def make_store() -> Store:
+    """The store chosen by TMAP_STORAGE: `local` (default) or `s3`."""
+    kind = (os.environ.get("TMAP_STORAGE") or "local").strip().lower()
+    if kind == "local":
+        return LocalStore()
+    if kind == "s3":
+        from tmap.kernel.s3store import S3Store
+        return S3Store.from_env()
+    raise StorageConfigError(f"TMAP_STORAGE must be 'local' or 's3', not {kind!r}")
 
 
 def rewrap(wrapped_key: str) -> str:

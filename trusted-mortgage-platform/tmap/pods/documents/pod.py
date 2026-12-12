@@ -146,14 +146,14 @@ class DocumentsPod(Pod):
     background_only = True  # reading calls the AI layer
     emits = frozenset({"document.received", "document.fact.verified", "document.checklist.complete"})
 
-    def __init__(self, store: storage.LocalStore | None = None, router: ai.AIRouter | None = None):
+    def __init__(self, store: storage.Store | None = None, router: ai.AIRouter | None = None):
         super().__init__()
         self._store, self._router = store, router
 
     @property
-    def store(self) -> storage.LocalStore:
+    def store(self) -> storage.Store:
         if self._store is None:
-            self._store = storage.LocalStore()
+            self._store = storage.make_store()
         return self._store
 
     @property

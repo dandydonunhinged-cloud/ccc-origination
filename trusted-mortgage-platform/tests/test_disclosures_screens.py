@@ -7,7 +7,7 @@ from tmap.kernel.models import Company
 from tmap.pods.disclosures.pod import ChangedCircumstance, Disclosure
 
 from .test_disclosures import consumer_application
-from .test_underwriting_screens import client, env, make_user, owner, post, signed_in, viewer  # noqa: F401
+from .test_underwriting_screens import post
 
 
 def page_url(loan):

@@ -5,8 +5,8 @@ from tmap.kernel.models import Company
 from tmap.pods.underwriting.consumer import ConsumerProfile, ProgramLimit
 
 from .test_admin_screens import csrf, login
-from .test_underwriting_consumer import confirmed, consumer_file, prepare
-from .test_underwriting_screens import client, env, make_user, owner, post, signed_in, viewer  # noqa: F401
+from .test_underwriting_consumer import consumer_file, prepare
+from .test_underwriting_screens import make_user, post
 
 
 def page_url(loan):

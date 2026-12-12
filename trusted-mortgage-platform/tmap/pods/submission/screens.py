@@ -25,7 +25,7 @@ from tmap.pods.access.routes import COOKIE
 from tmap.pods.access.screens import (MAX_BODY, Ctx, _first, back_link, e, redirect, shell, stamp, table, to_id)
 from tmap.pods.intake.pod import LoanFile, cents
 from tmap.pods.intake.screens import choice_field, dollars, int_field, money_field, scrub, text_field
-from tmap.pods.submission.pod import ACTIVE, CHANNELS, RESPONSES, Submission
+from tmap.pods.submission.pod import CHANNELS, RESPONSES, Submission
 
 MESSAGES = {"submitted": "Submitted to the lender.", "responded": "Lender response recorded.",
             "condition": "Lender condition recorded.", "withdrawn": "Submission withdrawn.",

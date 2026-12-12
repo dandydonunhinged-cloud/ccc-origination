@@ -25,15 +25,14 @@ from starlette.concurrency import run_in_threadpool
 
 from tmap.kernel import bus
 from tmap.pods.access.routes import COOKIE
-from tmap.pods.access.screens import (MAX_BODY, Ctx, Raw, _first, back_link, button_form, e, redirect, shell,
+from tmap.pods.access.screens import (MAX_BODY, Ctx, _first, back_link, button_form, e, redirect, shell,
                                       stamp, table, to_id)
 from tmap.pods.intake.pod import LoanFile
 from tmap.pods.intake.screens import dollars, int_field, money_field, options, scrub, text_field, choice_field
 from tmap.pods.underwriting.consumer import LIMIT_PROGRAMS, PROFILE_MONEY, ProgramLimit
 from tmap.pods.underwriting.consumer_rules import DEROG_KINDS
-from tmap.pods.underwriting.screens import (DECISIONS, MESSAGES as INVESTOR_MESSAGES, SEVERITY_LABELS,
+from tmap.pods.underwriting.screens import (DECISIONS, MESSAGES as INVESTOR_MESSAGES,
                                             conditions_section, findings_section, lender_condition_form)
-from tmap.pods.underwriting.pod import SEVERITY
 
 MESSAGES = {**INVESTOR_MESSAGES, "profile": "Details saved. Underwriting was run again.",
             "limit": "Loan limit recorded. Open consumer files were checked again."}

@@ -8,7 +8,7 @@ from tmap.kernel.models import Company
 from .conftest import T0
 from .test_admin_screens import login, new_client
 from .test_closing import close_ready, consumer_closing, ctc_file
-from .test_underwriting_screens import client, env, make_user, owner, post, signed_in, viewer  # noqa: F401
+from .test_underwriting_screens import post
 
 ROUTING, ACCOUNT = "111000025", "123456789"
 HOW = "Called Ana at the title office on the number from the title company's website"

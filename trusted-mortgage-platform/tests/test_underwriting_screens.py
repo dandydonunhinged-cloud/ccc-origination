@@ -2,49 +2,20 @@ from datetime import timedelta
 
 import pytest
 
-from tmap.kernel import bus, crypto
+from tmap.kernel import bus
 from tmap.kernel.models import Company
-from tmap.pods.access import pod as access_pod
 from tmap.pods.underwriting.playbook_text import TEXT
 from tmap.pods.underwriting.pod import Condition, Target
 
 from .conftest import T0
-from .test_admin_screens import PW, csrf, login, new_client
+from .test_admin_screens import PW, csrf, login
 from .test_pricing import lender_program, reference_file
-
-
-@pytest.fixture(autouse=True)
-def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("TMAP_SECRET_KEY", crypto.new_key())
-    monkeypatch.setenv("TMAP_STORAGE_DIR", str(tmp_path / "store"))
-    monkeypatch.setitem(access_pod.SCRYPT, "n", 2**10)
 
 
 def make_user(session, company, registry, email, role="owner"):
     user = registry.get("access").create_user(session, company.id, email=email, full_name=email, password=PW, role=role)
     session.commit()
     return user
-
-
-@pytest.fixture
-def owner(session, company, registry):
-    return make_user(session, company, registry, "owner@example.com")
-
-
-@pytest.fixture
-def viewer(session, company, registry):
-    return make_user(session, company, registry, "viewer@example.com", "viewer")
-
-
-@pytest.fixture
-def client(factory, registry):
-    return new_client(factory, registry)
-
-
-@pytest.fixture
-def signed_in(client, owner):
-    login(client, owner)
-    return client
 
 
 @pytest.fixture

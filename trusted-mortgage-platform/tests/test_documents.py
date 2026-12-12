@@ -6,11 +6,11 @@ from sqlalchemy import select
 
 from tmap.kernel import ai, bus, crypto, sentinel, storage
 from tmap.kernel.models import Event, Task
-from tmap.pods.documents.pod import Document, Fact, Requirement, _mask, parse_value
+from tmap.pods.documents.pod import _mask, parse_value
 from tmap.pods.documents.rules import build_checklist
 
 from .conftest import T0
-from .test_pricing import RULES, SHEET, lender_program, reference_file
+from .test_pricing import RULES, lender_program, reference_file
 
 
 def make_pdf(lines: list[str]) -> bytes:
@@ -308,7 +308,7 @@ def test_checklist_completes_once_every_required_item_is_accepted_or_waived(sess
 
 
 def test_self_checks_reread_stuck_uploads_and_task_waiting_facts(session, registry, company):
-    pod = docs_pod(registry, {"bank_statement": BANK})
+    docs_pod(registry, {"bank_statement": BANK})
     loan = completed_file(session, registry, company)
     _, _, doc = upload_statement(session, registry, loan)
     later = T0 + timedelta(minutes=30)

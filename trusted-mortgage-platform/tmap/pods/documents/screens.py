@@ -32,7 +32,7 @@ from tmap.pods.access.screens import (HEADERS, MAX_BODY, Ctx, Raw, _first, back_
 from tmap.pods.documents.pod import Document, Fact, Requirement
 from tmap.pods.documents.rules import DOC_TYPES
 from tmap.pods.intake.pod import LoanFile
-from tmap.pods.intake.screens import dollars, options, scrub, text_field
+from tmap.pods.intake.screens import dollars, scrub, text_field
 from tmap.pods.portal.staff_screens import section as portal_section
 
 MESSAGES = {

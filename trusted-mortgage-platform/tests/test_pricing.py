@@ -6,7 +6,6 @@ from sqlalchemy import select
 
 from tmap.kernel import bus, crypto, sentinel
 from tmap.kernel.models import Event
-from tmap.pods.intake.pod import LoanFile
 from tmap.pods.pricing import calc
 from tmap.pods.pricing.pod import PricingResult, outcome_of, reference_deal_answers
 

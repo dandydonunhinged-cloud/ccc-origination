@@ -11,14 +11,14 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
-from tmap.kernel.models import Task, audit
+from tmap.kernel.models import audit
 from tmap.kernel.pod import Check, CheckResult, Pod
 from tmap.pods.pricing import calc
 from tmap.pods.pricing.calc import Collateral, D

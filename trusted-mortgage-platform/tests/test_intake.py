@@ -53,7 +53,7 @@ def test_three_property_reference_deal_is_one_loan(session, registry, company):
     loan = session.scalars(select(LoanFile)).one()
     borrower = session.scalars(select(Party)).one()
     borrower.credit_score_estimate = 720
-    llc = intake.add_party(session, loan, role="entity", full_name="Example Holdings LLC", entity_type="llc",
+    intake.add_party(session, loan, role="entity", full_name="Example Holdings LLC", entity_type="llc",
                            entity_state="TX", tax_id="12-3456789", actor="owner")
     intake.add_party(session, loan, role="guarantor", full_name="Pat Example", ownership_pct=100,
                      tax_id="123-45-6789", date_of_birth="1980-04-02", actor="owner")

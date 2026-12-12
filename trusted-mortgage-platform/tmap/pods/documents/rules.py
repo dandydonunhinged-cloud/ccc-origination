@@ -53,7 +53,18 @@ DOC_TYPES: dict[str, dict] = {
     "va_coe": {"label": "VA certificate of eligibility", "scope": "person", "facts": {"full_name": "text"}},
     "passport": {"label": "Passport and visa", "scope": "person",
                  "facts": {"full_name": "text", "expiration_date": "date"}},
+    # Pulled by staff, never asked of the borrower: hidden from the portal.
+    "credit_report": {"label": "Tri-merge credit report", "scope": "person", "staff_only": True,
+                      "facts": {"report_date": "date", "middle_score": "int", "monthly_debt_payments": "money"}},
+    "gift_letter": {"label": "Signed gift letter and proof of transfer", "scope": "person",
+                    "facts": {"donor_name": "text", "relationship": "text", "amount": "money"}},
+    "letter_of_explanation": {"label": "Letter of explanation", "scope": "person",
+                              "facts": {"subject": "text", "event_date": "date"}},
 }
+
+
+def staff_only(code: str) -> bool:
+    return bool(DOC_TYPES.get(code, {}).get("staff_only"))
 
 # A confirmed fact that replaces a stated figure in pricing: (doc type, fact) -> property field.
 PROPERTY_TARGETS = {
@@ -146,6 +157,8 @@ def build_checklist(*, section: str, loan_type: str | None, purpose: str | None,
             else:
                 items += [Item("pay_stub", "current income", party_index=i),
                           Item("w2", "two years of wage history", party_index=i)]
+        for i, p in borrowers:
+            items.append(Item("credit_report", "credit history and debts", party_index=i))
         if loan_type == "va":
             for i, p in borrowers[:1]:
                 items.append(Item("va_coe", "VA entitlement", party_index=i))

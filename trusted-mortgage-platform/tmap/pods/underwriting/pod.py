@@ -13,9 +13,8 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timedelta
-from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, func, select, update
+from sqlalchemy import Boolean, ForeignKey, Integer, String, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
@@ -119,7 +118,7 @@ class UnderwritingInvestorPod(Pod):
         from tmap.pods.intake.pod import LoanFile
         p = event.payload
         loan = session.get(LoanFile, p["loan_file_id"])
-        if loan is not None:
+        if loan is not None and loan.section in self.sections:
             self.record_lender_condition(session, loan, code=p["code"], text=p["text"], actor=p.get("actor", "lender"),
                                          lender_id=p.get("lender_id"))
 
@@ -184,11 +183,12 @@ class UnderwritingInvestorPod(Pod):
                    force: bool = False) -> Run | None:
         self._check_file(loan)
         now = now or utcnow()
+        self._now = now  # time-dependent rules (waiting periods, document ages) read it
         intake, documents = self.registry.get("intake"), self.registry.get("documents")
         parties, props = intake.parties(session, loan), intake.properties(session, loan)
         verified = documents.verified_figures(session, loan.id)
         result, chosen = self._priced(session, loan)
-        ctx = Ctx(loan=loan, parties=parties, props=props, verified=verified)
+        ctx = self._ctx(session, loan, parties, props, verified)
         # Conditions first: their state is part of what the findings depend on.
         self._sync_conditions(session, loan, ctx, result.lender_id if result else None, now)
         digest = self.inputs_hash(session, loan, result, verified, parties, props)
@@ -227,6 +227,13 @@ class UnderwritingInvestorPod(Pod):
                       loan.company_id)
         return run
 
+    def _ctx(self, session: Session, loan, parties, props, verified) -> Ctx:
+        return Ctx(loan=loan, parties=parties, props=props, verified=verified)
+
+    def _extra_inputs(self, session: Session, loan):
+        """Anything else a subclass's findings depend on, so a change to it re-runs underwriting."""
+        return None
+
     def inputs_hash(self, session: Session, loan, result, verified, parties, props) -> str:
         documents = self.registry.get("documents")
         from tmap.pods.documents.pod import Document
@@ -240,6 +247,7 @@ class UnderwritingInvestorPod(Pod):
             "reqs": [[r.id, r.status] for r in documents.requirements(session, loan.id)],
             "conds": [[c.id, c.status] for c in conds],
             "parties": [[p.id, p.role, p.ownership_pct, p.experience, p.credit_score_estimate] for p in parties],
+            "extra": self._extra_inputs(session, loan),
             "props": [[p.id, p.owned, p.purchase_price_cents, p.as_is_value_cents, p.rehab_budget_cents,
                        p.after_repair_value_cents, p.existing_liens_cents, p.monthly_rent_cents, p.occupancy]
                       for p in props],
@@ -365,7 +373,7 @@ class UnderwritingInvestorPod(Pod):
             c = have.get(code)
             if c is None:
                 c = Condition(company_id=loan.company_id, loan_file_id=loan.id, lender_id=lender_id, code=code,
-                              title=pb.title, reason=why[:500], stage=pb.stage, origin="predicted", opened_at=now)
+                              title=self.text[pb.code]["title"], reason=why[:500], stage=pb.stage, origin="predicted", opened_at=now)
                 session.add(c)
                 session.flush()
                 self.emit(session, "underwriting.condition.opened",
@@ -534,14 +542,16 @@ class UnderwritingInvestorPod(Pod):
 
     def optimize(self, session: Session, now: datetime) -> list[dict]:
         since = now - timedelta(days=28)
-        conds = session.scalars(select(Condition).where(Condition.opened_at >= since)).all()
+        from tmap.pods.intake.pod import LoanFile
+        conds = session.scalars(select(Condition).join(LoanFile, LoanFile.id == Condition.loan_file_id)
+                                .where(Condition.opened_at >= since, LoanFile.section.in_(self.sections))).all()
         lender = [c for c in conds if c.origin == "lender" or c.lender_asked]
         misses: dict[str, int] = {}
         for c in conds:
             if c.missed:
                 misses[c.code] = misses.get(c.code, 0) + 1
         hits = sum(c.lender_asked for c in conds)
-        out = [{"kind": "condition_prediction", "window_days": 28, "lender_conditions": len(lender),
+        out = [{"kind": "condition_prediction", "sections": list(self.sections), "window_days": 28, "lender_conditions": len(lender),
                 "predicted": hits, "missed": sum(misses.values()),
                 "hit_rate_pct": round(100 * hits / len(lender)) if lender else None,
                 "missed_by_type": dict(sorted(misses.items(), key=lambda kv: -kv[1]))}]

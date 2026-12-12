@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, func, select
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
@@ -313,8 +313,9 @@ class PortalPod(Pod):
         for d in docs:
             by_req.setdefault(d.requirement_id, []).append(d)
         items = []
+        from tmap.pods.documents.rules import staff_only
         for r in reqs:
-            if r.status == "waived":
+            if r.status == "waived" or staff_only(r.code):
                 continue
             uploads = [{"filename": d.filename, "status": _borrower_doc_status(d.status),
                         "note": d.review_note if d.status == "rejected" else None,
@@ -350,7 +351,8 @@ class PortalPod(Pod):
             req = session.get(Requirement, int(requirement_id))
         except (TypeError, ValueError):
             req = None
-        if req is None or req.loan_file_id != loan.id:
+        from tmap.pods.documents.rules import staff_only
+        if req is None or req.loan_file_id != loan.id or staff_only(req.code):
             raise LookupError("not found")
         if req.status in ("accepted", "waived"):
             raise ValueError("This item is already complete.")
@@ -407,11 +409,12 @@ class PortalPod(Pod):
         """A predicted condition the borrower can answer, and that the checklist does not already ask
         for, is added to the checklist and explained in a portal message."""
         from tmap.pods.intake.pod import LoanFile
-        from tmap.pods.underwriting.playbook_text import TEXT
-        from tmap.pods.underwriting.playbooks import PLAYBOOKS
+        from tmap.pods.documents.rules import staff_only
+        from tmap.pods.underwriting.consumer_playbooks import playbook_for, text_for
         p = event.payload
-        pb = PLAYBOOKS.get(p.get("code"))
-        if pb is None or pb.third_party or not pb.satisfied_by or p.get("origin") != "predicted":
+        pb = playbook_for(p.get("code"))
+        if pb is None or pb.third_party or not pb.satisfied_by or p.get("origin") != "predicted" \
+                or staff_only(pb.satisfied_by[0]):
             return
         loan = session.get(LoanFile, p["loan_file_id"])
         if loan is None:
@@ -420,8 +423,8 @@ class PortalPod(Pod):
         if any(r.code in pb.satisfied_by for r in documents.requirements(session, loan.id)):
             return  # already on the checklist: nothing new to tell the borrower
         documents.add_requirement(session, loan, code=pb.satisfied_by[0], actor="underwriting",
-                                  source="underwriting", note=f"expected by the lender: {pb.title}")
-        self.staff_reply(session, loan, f"We will also need: {pb.title}. {TEXT[pb.code]['what_they_want']} "
+                                  source="underwriting", note=f"expected by the lender: {text_for(pb.code)['title']}")
+        self.staff_reply(session, loan, f"We will also need: {text_for(pb.code)['title']}. {text_for(pb.code)['what_they_want']} "
                          "It is now on your checklist.", actor="system")
 
     # -- self-checks --------------------------------------------------------------------------------

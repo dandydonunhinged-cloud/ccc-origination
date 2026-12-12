@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `underwriting_consumer` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-03-20 |
 | Layer | brain |
 | Section | consumer |
@@ -48,14 +48,17 @@ Emits:
 
 - Program limits older than the current year
 - Findings built on facts later changed
+- Date-based rules (waiting periods, report ages) re-checked weekly
 
 ## Corrects automatically
 
 - Findings are re-run when a fact changes
+- Files are re-run when a loan limit is recorded
 
 ## Weekly review
 
 - Agency guideline updates, for review
+- Condition prediction hit rate
 
 ## Done when
 

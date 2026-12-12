@@ -483,6 +483,23 @@ class DocumentsPod(Pod):
             out["accounts"] = len(latest)
         return out
 
+    def confirmed_facts(self, session: Session, loan_id: int, codes: tuple[str, ...] | None = None) -> list[dict]:
+        """Confirmed facts grouped by document: [{document_id, code, party_id, property_id, facts}].
+        Rejected documents are left out. Values are canonical strings (cents, ISO dates)."""
+        q = (select(Fact, Document, Requirement).join(Document, Fact.document_id == Document.id)
+             .outerjoin(Requirement, Document.requirement_id == Requirement.id)
+             .where(Fact.loan_file_id == loan_id, Fact.status.in_(("confirmed", "corrected")),
+                    Document.status != "rejected"))
+        if codes:
+            q = q.where(Document.code.in_(codes))
+        out: dict[int, dict] = {}
+        for fact, doc, req in session.execute(q.order_by(Document.id, Fact.id)):
+            row = out.setdefault(doc.id, {"document_id": doc.id, "code": doc.code,
+                                          "party_id": req.party_id if req else None,
+                                          "property_id": req.property_id if req else None, "facts": {}})
+            row["facts"][fact.name] = fact.value
+        return list(out.values())
+
     # -- self-checks --------------------------------------------------------------------------
     def checks(self) -> list[Check]:
         def unread(session, now):

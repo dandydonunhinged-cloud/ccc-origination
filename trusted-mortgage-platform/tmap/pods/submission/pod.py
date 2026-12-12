@@ -79,6 +79,10 @@ class SubmissionPod(Pod):
                              title=f"Loan file {p['loan_file_id']} is ready: submit it to the lender",
                              entity="loan_file", entity_id=str(p["loan_file_id"]), due_at=utcnow()))
 
+    def _uw(self, loan_or_section):
+        section = getattr(loan_or_section, "section", loan_or_section)
+        return self.registry.get("underwriting_consumer" if section == "consumer" else "underwriting_investor")
+
     # -- submitting ---------------------------------------------------------------------------
     def blockers(self, session: Session, loan) -> list[str]:
         """Why this file cannot be submitted now; empty when it can. Re-checks underwriting first."""
@@ -86,7 +90,7 @@ class SubmissionPod(Pod):
             return ["Consumer files need the disclosures pod (Loan Estimate timing) before submission"]
         if loan.status != "completed":
             return ["The application is not completed"]
-        uw = self.registry.get("underwriting_investor")
+        uw = self._uw(loan)
         run = uw.underwrite(session, loan, reason="submission check")  # no new run unless inputs changed
         out = []
         if run is None or run.decision != "ready":
@@ -108,7 +112,7 @@ class SubmissionPod(Pod):
         if problems:
             raise ValueError("Cannot submit: " + "; ".join(problems))
         now = now or utcnow()
-        uw = self.registry.get("underwriting_investor")
+        uw = self._uw(loan)
         run = uw.current_run(session, loan.id)
         estimate = {}
         if run.pricing_result_id:
@@ -195,7 +199,8 @@ class SubmissionPod(Pod):
                        now: datetime | None = None) -> Submission:
         if sub.status != "approved":
             raise ValueError("only an approved submission can be cleared to close")
-        uw = self.registry.get("underwriting_investor")
+        from tmap.pods.intake.pod import LoanFile
+        uw = self._uw(session.get(LoanFile, sub.loan_file_id))
         # The lender's conditions must be cleared by the lender (or waived); our own closing items
         # (appraisal, title, insurance...) must at least be in hand.
         open_ = [c.title for c in uw.conditions(session, sub.loan_file_id)

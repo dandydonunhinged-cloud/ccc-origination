@@ -7,7 +7,7 @@ ordered or collected before closing and do not hold the package back.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 from tmap.pods.underwriting.playbook_text import TEXT
@@ -35,7 +35,8 @@ class Playbook:
 
     @property
     def title(self) -> str:
-        return TEXT[self.code]["title"]
+        from tmap.pods.underwriting.consumer_playbooks import text_for
+        return text_for(self.code)["title"]
 
 
 def _rehab(c: Ctx):

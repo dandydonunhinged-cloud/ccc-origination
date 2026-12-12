@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
+from tmap.kernel import ai  # noqa: F401  (registers the AI call log table)
 from tmap.kernel.db import Base
 from tmap.kernel.models import Company
 from tmap.kernel.pod import Registry

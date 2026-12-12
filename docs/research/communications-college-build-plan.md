@@ -5,6 +5,16 @@ practitioners in every film and broadcast discipline, organised by department, s
 question has somewhere to go. Not started. On hold until the embedding backlog on Don's computer is
 finished (see the series plan).
 
+## Read this first
+
+The university and college system already exists on Don's computer and has its own rules
+(`C:\DandyDon\memory\university\AGENT_BRIEF.md`, plus the department SYNTHESIS.md files). This plan was
+written from a cloud session that cannot read them, using only a one-paragraph summary from Spock.
+Everything below is a proposal to be checked against the existing system, and the existing system
+wins wherever they differ: its department names, its file format, its sourcing rules, its way of
+adding material. Before any research starts: read AGENT_BRIEF.md and the film-related SYNTHESIS.md
+files, list what each department already holds, and cut this plan down to the real gaps.
+
 ## Where it lives
 
 The university is at `C:\DandyDon\memory\university\` on Don's computer: department folders of source

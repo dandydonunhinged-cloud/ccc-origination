@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from tmap.kernel.web import client_ip
 from tmap.kernel.envfile import load_env
 from tmap import bootstrap
-from tmap.kernel import bus
+from tmap.kernel import bus, storage
 from tmap.kernel.db import make_engine, make_session_factory
 from tmap.kernel.models import Delivery, Fault
 from tmap.pods.access.routes import build_router
@@ -41,6 +41,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     if session_factory is None:
         load_env()
         readiness.startup_check()
+        storage.make_store()  # fail at start-up, not on the first upload, if storage is misconfigured
         engine = make_engine()
         bootstrap.init_db(engine)
         session_factory = make_session_factory(engine)

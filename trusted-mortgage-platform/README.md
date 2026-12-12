@@ -32,6 +32,37 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 First owner account: `python scripts/create_owner.py --email you@example.com --name "Your Name"`.
 
+## Document storage
+
+By default borrower documents are kept encrypted in a local directory (`TMAP_STORAGE_DIR`, default `./storage`).
+In production set `TMAP_STORAGE=s3` so no borrower file stays on the web server. Any S3-compatible
+service works: AWS S3, Cloudflare R2, Backblaze B2, MinIO.
+
+| Variable | Meaning |
+|---|---|
+| `TMAP_STORAGE` | `local` (default) or `s3` |
+| `TMAP_S3_ENDPOINT` | Service URL, e.g. `https://s3.us-east-1.amazonaws.com` or `https://<account>.r2.cloudflarestorage.com` |
+| `TMAP_S3_BUCKET` | Bucket name |
+| `TMAP_S3_ACCESS_KEY_ID`, `TMAP_S3_SECRET_ACCESS_KEY` | Key for a user that can read, write, delete and list that bucket only |
+| `TMAP_S3_REGION` | Signing region. Default `auto` for R2, otherwise `us-east-1`; set it for AWS buckets elsewhere |
+| `TMAP_S3_PREFIX` | Folder inside the bucket, default `documents/` |
+| `TMAP_S3_SSE` | `1` adds `x-amz-server-side-encryption: AES256` on upload (AWS S3 and MinIO with KMS set up). Leave unset on R2 |
+
+Files are encrypted by the app before upload (a separate key per file, wrapped by `TMAP_SECRET_KEY`), so the bucket only
+ever holds ciphertext. Losing `TMAP_SECRET_KEY` makes the files unreadable. The app and worker refuse to start if
+`TMAP_STORAGE=s3` and a required setting is missing.
+
+Bucket setup:
+- Private, with all public access blocked. Nothing reads the bucket directly; downloads go through the app's signed links,
+  so no CORS rules are needed.
+- No lifecycle rules. Retention is managed by the app, and a rule that expires objects would break records that still point at them.
+
+Commands:
+- `python scripts/storage_check.py` puts a random blob, reads it back, deletes it and prints `OK` or the error.
+- `python scripts/migrate_storage.py --dry-run`, then without `--dry-run`, copies existing local files to the bucket
+  (as stored, still encrypted). It skips objects already there, so it is safe to re-run, and prints counts only.
+  Switch `TMAP_STORAGE=s3` after it reports `failed 0`; keep the local directory until you have checked a download.
+
 ## Database changes
 
 The app upgrades its database on start-up from the migrations in `tmap/migrations/versions`,

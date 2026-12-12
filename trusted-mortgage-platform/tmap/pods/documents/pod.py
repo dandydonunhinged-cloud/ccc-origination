@@ -146,14 +146,14 @@ class DocumentsPod(Pod):
     background_only = True  # reading calls the AI layer
     emits = frozenset({"document.received", "document.fact.verified", "document.checklist.complete"})
 
-    def __init__(self, store: storage.LocalStore | None = None, router: ai.AIRouter | None = None):
+    def __init__(self, store: storage.Store | None = None, router: ai.AIRouter | None = None):
         super().__init__()
         self._store, self._router = store, router
 
     @property
-    def store(self) -> storage.LocalStore:
+    def store(self) -> storage.Store:
         if self._store is None:
-            self._store = storage.LocalStore()
+            self._store = storage.make_store()
         return self._store
 
     @property
@@ -524,8 +524,11 @@ class DocumentsPod(Pod):
                                  entity="document", entity_id=str(doc.id), due_at=now))
 
         def missing_blobs(session, now):
-            missing = [d.id for d in session.scalars(select(Document).where(Document.status != "rejected"))
-                       if not self.store.exists(d.blob_key)]
+            # One listing of the store, not one lookup per document: on object storage each lookup is
+            # a network request, and this check runs every few minutes.
+            present = {k for k, _ in self.store.stored()}
+            missing = [d_id for d_id, key in session.execute(
+                select(Document.id, Document.blob_key).where(Document.status != "rejected")) if key not in present]
             return CheckResult(not missing, f"stored files missing for documents {missing[:20]}")
 
         def orphans(session, now):

@@ -113,7 +113,7 @@ def test_guarantor_share_is_a_condition_a_person_can_resolve(session, registry, 
     intake.reopen(session, loan, actor="owner")
     borrower = next(p for p in intake.parties(session, loan) if p.role == "borrower")
     intake.update_party(session, loan, borrower, actor="owner", experience={"flips_36mo": 2})
-    llc = intake.add_party(session, loan, role="entity", full_name="Example Holdings LLC", actor="owner", tax_id="12-3456789",
+    intake.add_party(session, loan, role="entity", full_name="Example Holdings LLC", actor="owner", tax_id="12-3456789",
                            entity_type="llc", entity_state="TX")
     intake.add_party(session, loan, role="guarantor", full_name="Pat Example", actor="owner",
                      ownership_pct=40, credit_score_estimate=720)

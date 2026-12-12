@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
 
 from tmap.kernel import bus, crypto
 from tmap.kernel.models import Company

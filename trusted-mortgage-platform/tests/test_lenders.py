@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from tmap.kernel import bus, sentinel
+from tmap.kernel import sentinel
 from tmap.kernel.models import AuditLog, Event, Task
 from tmap.pods.lenders import carryover
 from tmap.pods.lenders.pod import (GuidelineRules, GuidelineTier, Lender, Program, RateSheet, is_usable)

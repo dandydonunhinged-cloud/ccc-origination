@@ -10,7 +10,6 @@ from tmap.kernel.models import AuditLog, Event, Task, get_setting, set_setting
 from tmap.pods.capture.pod import LeadIn
 from tmap.pods.compliance.pod import Suppression
 from tmap.pods.crm.pod import Lead
-from tmap.pods.outreach import pod as outreach_pod
 from tmap.pods.outreach.pod import Enrolment, Message, validate_template
 
 from .conftest import T0  # Monday 7 Dec 2026, 15:00 UTC = 9:00 in Dallas, 8:00 in El Paso

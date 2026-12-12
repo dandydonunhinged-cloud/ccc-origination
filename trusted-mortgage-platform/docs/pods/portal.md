@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Key | `portal` |
-| Status | planned |
+| Status | partial |
 | Working with neighbours by | 2027-03-06 |
 | Layer | respiratory |
 | Section | shared |
@@ -23,12 +23,14 @@ Where the borrower signs in, uploads documents and sees status.
 
 - `closing`
 - `disclosures`
+- `intake`
 - `submission`
 - `underwriting_consumer`
 - `underwriting_investor`
 
 Consumes:
 
+- `loan.application.completed`
 - `underwriting.condition.opened`
 - `disclosure.issued`
 - `loan.submitted`

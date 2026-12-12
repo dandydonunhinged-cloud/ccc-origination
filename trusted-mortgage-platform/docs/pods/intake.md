@@ -31,6 +31,7 @@ Consumes:
 
 - `disclosures`
 - `documents`
+- `portal`
 - `pricing`
 
 Emits:

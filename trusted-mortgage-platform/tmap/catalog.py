@@ -229,10 +229,10 @@ PODS: tuple[PodSpec, ...] = (
         carried_from=("clickclickclose-api/underwriting_shadow.py",),
     ),
     PodSpec(
-        "portal", "Borrower portal and messages", "respiratory", "shared", "2027-03-06", "planned",
+        "portal", "Borrower portal and messages", "respiratory", "shared", "2027-03-06", "partial",
         "Where the borrower signs in, uploads documents and sees status.",
         ("Sign-in by emailed link", "Upload against the checklist", "Messages", "Status"),
-        consumes=("underwriting.condition.opened", "disclosure.issued", "loan.submitted",
+        consumes=("loan.application.completed", "underwriting.condition.opened", "disclosure.issued", "loan.submitted",
                   "loan.cleared_to_close", "loan.closed"),
         emits=("borrower.document.uploaded", "borrower.message.sent"),
         checks=("Sign-in links that were never delivered",),

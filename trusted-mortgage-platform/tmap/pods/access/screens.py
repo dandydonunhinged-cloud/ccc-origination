@@ -596,7 +596,10 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
         s, cid, owner = ctx.s, ctx.user.company_id, ctx.can("settings.write")
         sup = s.scalars(select(Suppression).where(Suppression.company_id == cid)
                         .order_by(Suppression.id.desc()).limit(200)).all()
-        body = banner(request) + "<h2>Do-not-contact list</h2>" + table(
+        body = banner(request) + ('<p><a href="/admin/compliance/thresholds">Yearly QM and high-cost thresholds</a> | '
+                                  '<a href="/admin/compliance/apor">Average prime offer rates</a> | '
+                                  '<a href="/admin/hmda">HMDA records</a></p>')
+        body += "<h2>Do-not-contact list</h2>" + table(
             ["Address", "Reason", "Added by", "When"], [[x.address, x.reason, x.source, stamp(x.created_at)] for x in sup])
         if ctx.can("leads.write"):
             body += f"""<form class="box" method="post" action="/admin/compliance/suppress">{ctx.csrf()}

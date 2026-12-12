@@ -165,8 +165,10 @@ class ClosingPod(Pod):
             if k == "cash_to_close":
                 c.cash_to_close_cents = cents(v)
             elif k == "settlement_agent":
-                c.settlement_agent = {kk: str(vv)[:200] for kk, vv in (v or {}).items()
-                                      if kk in ("company", "contact", "email", "phone", "file_no")}
+                merged = dict(c.settlement_agent or {})  # a partial update keeps the other fields
+                merged.update({kk: str(vv).strip()[:200] for kk, vv in (v or {}).items()
+                               if kk in ("company", "contact", "email", "phone", "file_no")})
+                c.settlement_agent = {kk: vv for kk, vv in merged.items() if vv}
             elif k == "note":
                 c.note = (v or "")[:500] or None
             else:

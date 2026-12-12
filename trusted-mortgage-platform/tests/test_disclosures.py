@@ -182,7 +182,7 @@ def test_changed_circumstance_resets_the_baseline_only_when_on_time(session, reg
     cc = d.record_changed_circumstance(session, loan, reason="new_information", detail="Second appraisal needed",
                                        learned_on=date(2026, 12, 10), actor="owner")
     assert cc.redisclose_by == date(2026, 12, 15)
-    assert d.can_close_on(session, loan, date(2027, 1, 30))[-1].startswith("No Closing Disclosure")
+    assert d.can_close_on(session, loan, date(2027, 1, 30))[0].startswith("No Closing Disclosure")
     revised = d.record(session, loan, kind="revised_le", issued_by="lender", lender_name="X", method="email",
                        sent_on=date(2026, 12, 14), actor="owner", changed_circumstance_id=cc.id,
                        fees=fees(("Appraisal", 500, "zero", None), ("Second appraisal", 450, "zero", None)))
@@ -248,3 +248,12 @@ def test_price_change_after_the_estimate_opens_a_task(session, registry, company
     d.on_priced(session, type("E", (), {"payload": {"loan_file_id": loan.id}})())
     t = session.scalars(select(Task).where(Task.kind == "price_changed_since_le")).one()
     assert "6.875% against 6.5%" in t.title
+
+
+def test_an_open_changed_circumstance_shows_before_any_closing_disclosure(session, registry, company):
+    loan = consumer_application(session, registry, company)
+    d = registry.get("disclosures")
+    d.record_changed_circumstance(session, loan, reason="new_information", detail="Second appraisal needed",
+                                  learned_on=date(2026, 12, 10), actor="owner")
+    problems = d.can_close_on(session, loan, date(2027, 1, 15))
+    assert any("has not been re-disclosed" in p for p in problems) and len(problems) >= 2

@@ -55,6 +55,8 @@ def test_clear_to_close_builds_the_checklist(session, registry, company):
               settlement_agent={"company": "Lone Star Title", "file_no": "LST-77", "ssn": "not kept"})
     assert "flood_insurance" in {i.code for i in cl.items(session, loan.id)}
     assert c.cash_to_close_cents == 25_000_00 and "ssn" not in c.settlement_agent
+    cl.update(session, loan, actor="processor", settlement_agent={"contact": "Ana Ruiz"})
+    assert c.settlement_agent == {"company": "Lone Star Title", "file_no": "LST-77", "contact": "Ana Ruiz"}
     with pytest.raises(ValueError, match="unknown field"):
         cl.update(session, loan, actor="processor", wire_account="123")
 

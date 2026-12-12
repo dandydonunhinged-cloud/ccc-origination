@@ -296,10 +296,8 @@ class DisclosuresPod(Pod):
     def can_close_on(self, session: Session, loan, day: date) -> list[str]:
         """Why the loan may not close on `day`; empty when it may."""
         c = self.clock(session, loan)
-        if c.blockers:
-            return c.blockers
-        out = []
-        if day < c.earliest:
+        out = list(c.blockers)
+        if not c.blockers and day < c.earliest:
             out.append(f"The earliest closing date is {c.earliest:%a %b %d, %Y}: " + "; ".join(c.reasons))
         out += [f"{x.kind.replace('_', ' ')} of {x.sent_on}: {r}" for x in self.history(session, loan.id)
                 for r in (x.new_wait_reasons or []) if x.received_on > day]

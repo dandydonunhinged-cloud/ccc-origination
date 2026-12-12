@@ -18,7 +18,6 @@ The timed disclosures and reporting consumer loans require.
 - Tolerance checks
 - QM points and fees, general QM price limit, safe harbor, higher-priced and high-cost tests
 - Yearly thresholds and APOR entered and verified by a person
-- HMDA data collection
 - Attorney-approved templates only
 
 ## Pod before

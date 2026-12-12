@@ -308,7 +308,12 @@ class PartnersPod(Pod):
         email = norm_email(email or "")
         if not EMAIL_RE.match(email):
             raise ValueError("enter the person's email address")
+        if phone and normalize_phone(phone) is None:
+            raise ValueError("the phone number is not valid; leave it empty or enter 10 digits")
         phone = normalize_phone(phone) if phone else None
+        if purpose not in (None, "", "purchase", "refinance", "cash_out"):
+            raise ValueError("purpose must be purchase, refinance or cash_out")
+        purpose = purpose or None
         if not full_name.strip():
             raise ValueError("enter the person's name")
         now = now or utcnow()

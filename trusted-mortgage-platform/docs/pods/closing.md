@@ -39,6 +39,7 @@ Consumes:
 - `funding`
 - `partners`
 - `portal`
+- `reporting`
 
 Emits:
 

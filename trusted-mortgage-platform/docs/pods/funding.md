@@ -35,6 +35,7 @@ Consumes:
 - `comp`
 - `partners`
 - `postclose`
+- `reporting`
 
 Emits:
 

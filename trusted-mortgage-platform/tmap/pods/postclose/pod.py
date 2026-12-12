@@ -217,11 +217,13 @@ class PostClosePod(Pod):
         return rec
 
     def record_payoff(self, session: Session, rec: ClosedLoan, *, paid_off_on: date, reason: str,
-                      actor: str) -> ClosedLoan:
+                      actor: str, now: datetime | None = None) -> ClosedLoan:
         if rec.status != "active":
             raise ValueError("the loan is already paid off")
         if not reason.strip():
             raise ValueError("say how the loan was paid off (refinanced with us, sold the property, ...)")
+        if paid_off_on < rec.funded_on or paid_off_on > (now or utcnow()).date() + timedelta(days=1):
+            raise ValueError("the payoff date must be between funding and today")
         rec.status, rec.paid_off_on, rec.payoff_reason = "paid_off", paid_off_on, reason.strip()[:200]
         for t in self.triggers(session, rec.loan_file_id):
             if t.status == "pending":
@@ -234,7 +236,12 @@ class PostClosePod(Pod):
                    actor: str) -> list[Trigger]:
         """Today's market rate for a section, entered by a person or a rate feed: every seasoned loan whose note
         rate is at least RATE_DROP_PCT above it gets a rate-drop trigger, at most once per 180 days."""
-        market = Decimal(str(market_rate_pct))
+        try:
+            market = Decimal(str(market_rate_pct))
+        except Exception:  # noqa: BLE001 - any unparseable input
+            raise ValueError("the market rate is not a number") from None
+        if not (Decimal(0) < market < Decimal(25)):
+            raise ValueError("the market rate is out of range")
         out = []
         loans = session.scalars(select(ClosedLoan).where(ClosedLoan.company_id == company_id,
                                                          ClosedLoan.section == section,

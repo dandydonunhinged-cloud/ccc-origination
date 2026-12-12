@@ -131,10 +131,11 @@ class CompPod(Pod):
             raise ValueError(f"the account is {acct.status.replace('_', ' ')}")
         if len(basis.strip()) < 10:
             raise ValueError("say where the figure comes from, such as the lender's compensation agreement")
-        before = acct.expected_cents
-        acct.expected_cents, acct.expected_basis = cents(amount), basis.strip()[:300]
-        if acct.expected_cents is None or acct.expected_cents < 0:
+        amount_c = cents(amount)
+        if amount_c is None or amount_c < 0:
             raise ValueError("the expected amount must be zero or more")
+        before = acct.expected_cents
+        acct.expected_cents, acct.expected_basis = amount_c, basis.strip()[:300]
         audit(session, company_id=acct.company_id, actor=actor, entity="loan_file", entity_id=acct.loan_file_id,
               action="comp_expected", after={"from": before, "to": acct.expected_cents})
         self._close_tasks(session, acct.loan_file_id, "comp_expected")

@@ -34,6 +34,7 @@ Consumes:
 - `partners`
 - `portal`
 - `pricing`
+- `reporting`
 
 Emits:
 

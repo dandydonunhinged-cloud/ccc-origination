@@ -62,6 +62,12 @@ def test_a_referral_becomes_a_lead_without_the_automated_sequence(session, regis
     with pytest.raises(ValueError, match="asked to hear from us"):
         pp.submit_referral(session, ps, full_name="Bo Buyer", email="bo@example.com", phone=None, state="TX",
                            segment="investor", borrower_asked=False)
+    with pytest.raises(ValueError, match="phone number is not valid"):
+        pp.submit_referral(session, ps, full_name="Bo Buyer", email="bo@example.com", phone="555", state="TX",
+                           segment="investor", borrower_asked=True)
+    with pytest.raises(ValueError, match="purpose must be"):
+        pp.submit_referral(session, ps, full_name="Bo Buyer", email="bo@example.com", phone=None, state="TX",
+                           segment="investor", purpose="a very long purpose", borrower_asked=True)
     r = pp.submit_referral(session, ps, full_name="Bo Buyer", email="bo@example.com", phone="512-555-0100",
                            state="TX", segment="investor", purpose="purchase", borrower_asked=True, now=T0)
     with pytest.raises(ValueError, match="last 30 days"):

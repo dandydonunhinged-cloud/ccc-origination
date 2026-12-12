@@ -33,6 +33,7 @@ The system is built as pods. Each has its own plan, linked below, generated from
 | 2027-04-24 | [Compensation ledger](comp.md) | shared | partial |
 | 2027-05-01 | [Agents and partners](partners.md) | shared | partial |
 | 2027-05-08 | [Post-close and servicing handoff](postclose.md) | shared | partial |
+| 2027-05-08 | [Regulatory reporting (HMDA)](reporting.md) | shared | partial |
 
 ## Rules every pod follows
 

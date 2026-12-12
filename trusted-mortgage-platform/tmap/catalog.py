@@ -257,7 +257,7 @@ PODS: tuple[PodSpec, ...] = (
         "The timed disclosures and reporting consumer loans require.",
         ("Loan Estimate and Closing Disclosure timing", "Tolerance checks",
          "QM points and fees, general QM price limit, safe harbor, higher-priced and high-cost tests",
-         "Yearly thresholds and APOR entered and verified by a person", "HMDA data collection",
+         "Yearly thresholds and APOR entered and verified by a person",
          "Attorney-approved templates only"),
         consumes=("loan.application.received", "loan.application.completed", "loan.priced", "closing.scheduled"),
         emits=("disclosure.issued", "disclosure.clock.cleared"),
@@ -344,6 +344,18 @@ PODS: tuple[PodSpec, ...] = (
         weekly=("Loans approaching a prepay-penalty end, balloon or maturity date", "Opportunities raised"),
         done_when=("A funded loan reappears as a past-client lead when its trigger date arrives",
                    "A borrower who opted out is never brought back"),
+    ),
+    PodSpec(
+        "reporting", "Regulatory reporting (HMDA)", "memory+nervous", "shared", "2027-05-08", "partial",
+        "HMDA data for every application the company decides as the lender.",
+        ("Reportable or not, by channel and dwelling", "Applicant demographics as given, kept apart",
+         "Final action taken with denial reasons", "Completeness check", "Review export by year"),
+        consumes=("loan.application.started", "loan.closed", "loan.funded"),
+        emits=(),
+        checks=("Files that ended with no action recorded", "Reportable records missing data"),
+        corrections=("A task is opened",),
+        weekly=("Actions taken", "Share of applicants not providing race"),
+        done_when=("Every reportable application has complete data within 30 days of its final action",),
     ),
 )
 

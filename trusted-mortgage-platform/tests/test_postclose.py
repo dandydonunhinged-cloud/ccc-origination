@@ -80,7 +80,13 @@ def test_terms_replan_the_triggers_and_a_payoff_cancels_them(session, registry, 
     assert by["prepay_end"].fire_on == date(2027, 4, 15)        # 60 days ahead
     with pytest.raises(ValueError, match="say how"):
         pc.record_payoff(session, rec, paid_off_on=date(2027, 3, 1), reason=" ", actor="owner")
-    pc.record_payoff(session, rec, paid_off_on=date(2027, 3, 1), reason="Property sold", actor="owner")
+    with pytest.raises(ValueError):
+        pc.record_payoff(session, rec, paid_off_on=rec.funded_on - timedelta(days=1), reason="Property sold",
+                         actor="owner", now=datetime(2027, 3, 2, tzinfo=timezone.utc))
+    with pytest.raises(ValueError):
+        pc.record_payoff(session, rec, paid_off_on=date(2027, 3, 1), reason="Property sold", actor="owner")
+    pc.record_payoff(session, rec, paid_off_on=date(2027, 3, 1), reason="Property sold", actor="owner",
+                     now=datetime(2027, 3, 2, tzinfo=timezone.utc))
     assert all(t.status == "cancelled" for t in pc.triggers(session, loan.id))
     assert pc.fire_due(session, date(2028, 1, 1)) == 0
 

@@ -46,6 +46,11 @@ ITEMS: dict[str, tuple[str, Any]] = {
                          lambda c: "the borrower is an entity" if c["entity"] else None),
     "texas_fmv_acknowledgment": ("Texas fair market value acknowledgment signed by borrower and lender",
                                  lambda c: "Texas home equity loan" if c["texas_he"] else None),
+    "hpml_escrow": ("Escrow account for taxes and insurance set up (higher-priced first lien, 12 CFR 1026.35(b))",
+                    lambda c: "higher-priced mortgage loan" if c.get("hpml") else None),
+    "hpml_appraisal": ("Interior appraisal by a certified or licensed appraiser, copy given to the borrower at least "
+                       "3 business days before closing (12 CFR 1026.35(c))",
+                       lambda c: "higher-priced mortgage loan" if c.get("hpml") else None),
     "wire_verified": ("Settlement agent's wire instructions verified by phone", lambda c: "every loan"),
 }
 
@@ -130,7 +135,9 @@ class ClosingPod(Pod):
     def _ctx(self, session: Session, loan, c: Closing) -> dict:
         intake = self.registry.get("intake")
         props, parties = intake.properties(session, loan), intake.parties(session, loan)
+        price = self.registry.get("disclosures").price_test(session, loan) if loan.section == "consumer" else None
         return {"consumer": loan.section == "consumer", "flood_zone": c.flood_zone,
+                "hpml": bool(price and price.hpml),
                 "liens": any(p.existing_liens_cents for p in props),
                 "entity": any(p.role == "entity" for p in parties),
                 "texas_he": loan.section == "consumer" and self.registry.get("disclosures").texas_applies(session, loan)}
@@ -252,7 +259,11 @@ class ClosingPod(Pod):
     def date_problems(self, session: Session, loan, day: date, location: str | None) -> list[str]:
         out = []
         if loan.section == "consumer":
-            out += self.registry.get("disclosures").can_close_on(session, loan, day)
+            disclosures = self.registry.get("disclosures")
+            out += disclosures.can_close_on(session, loan, day)
+            price = disclosures.price_test(session, loan)
+            if price is not None:
+                out += price.blocks
             if self.registry.get("disclosures").texas_applies(session, loan) and location not in TEXAS_HOME_EQUITY_LOCATIONS:
                 out.append("A Texas home equity loan must close at the office of a title company, an attorney or the lender")
         return out

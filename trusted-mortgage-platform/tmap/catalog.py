@@ -255,7 +255,9 @@ PODS: tuple[PodSpec, ...] = (
     PodSpec(
         "disclosures", "Consumer disclosures and reporting", "brain", "consumer", "2027-04-03", "partial",
         "The timed disclosures and reporting consumer loans require.",
-        ("Loan Estimate and Closing Disclosure timing", "Tolerance checks", "HMDA data collection",
+        ("Loan Estimate and Closing Disclosure timing", "Tolerance checks",
+         "QM points and fees, general QM price limit, safe harbor, higher-priced and high-cost tests",
+         "Yearly thresholds and APOR entered and verified by a person", "HMDA data collection",
          "Attorney-approved templates only"),
         consumes=("loan.application.received", "loan.application.completed", "loan.priced", "closing.scheduled"),
         emits=("disclosure.issued", "disclosure.clock.cleared"),

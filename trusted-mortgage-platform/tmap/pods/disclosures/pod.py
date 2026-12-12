@@ -53,6 +53,32 @@ class Disclosure(Base):
     recorded_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
+class RegThreshold(Base):
+    """A yearly dollar figure from the regulation, entered and verified by a person for the year."""
+    __tablename__ = "disclosure_thresholds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    year: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(300))
+    verified_by: Mapped[str] = mapped_column(String(320))
+    verified_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class Apor(Base):
+    """Average prime offer rate published weekly by the FFIEC, entered by a person."""
+    __tablename__ = "disclosure_apor"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    effective_on: Mapped[date] = mapped_column(index=True)
+    product: Mapped[str] = mapped_column(String(8))     # fixed | variable
+    term_years: Mapped[int] = mapped_column(Integer)    # fixed: loan term; variable: initial fixed period
+    rate_pct: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str] = mapped_column(String(300))
+    entered_by: Mapped[str] = mapped_column(String(320))
+
+
 class ChangedCircumstance(Base):
     __tablename__ = "disclosure_changed_circumstances"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -232,7 +258,104 @@ class DisclosuresPod(Pod):
             out["tx_kind"] = str(f["tx_kind"])[:30]
         if f.get("borrower_paid") is False:
             out["borrower_paid"] = False
+        for flag in ("affiliate", "bona_fide", "financed"):   # points-and-fees treatment
+            if f.get(flag):
+                out[flag] = True
         return out
+
+    # -- price tests: QM, HPML, high-cost ------------------------------------------------------
+    def set_threshold(self, session: Session, company_id: int, *, key: str, year: int, amount, source: str,
+                      actor: str, now: datetime | None = None) -> RegThreshold:
+        from tmap.pods.disclosures import qm
+        from tmap.pods.intake.pod import cents
+        if key not in qm.THRESHOLD_KEYS:
+            raise ValueError("unknown threshold")
+        if len(source.strip()) < 10:
+            raise ValueError("name the source checked (the Federal Register notice or CFPB page)")
+        amount_c = cents(amount)
+        if not amount_c or amount_c <= 0:
+            raise ValueError("the amount must be more than zero")
+        row = session.scalar(select(RegThreshold).where(RegThreshold.company_id == company_id,
+                                                        RegThreshold.key == key, RegThreshold.year == int(year)))
+        before = row.amount_cents if row else None
+        row = row or RegThreshold(company_id=company_id, key=key, year=int(year))
+        row.amount_cents, row.source, row.verified_by, row.verified_at = amount_c, source.strip()[:300], actor[:320], \
+            now or utcnow()
+        session.add(row)
+        session.flush()
+        audit(session, company_id=company_id, actor=actor, entity="company", entity_id=company_id,
+              action="threshold_verified", after={"key": key, "year": int(year), "from": before, "to": amount_c})
+        return row
+
+    def thresholds(self, session: Session, company_id: int, year: int) -> dict[str, int]:
+        return {r.key: r.amount_cents for r in session.scalars(select(RegThreshold).where(
+            RegThreshold.company_id == company_id, RegThreshold.year == year))}
+
+    def add_apor(self, session: Session, company_id: int, *, effective_on: date, product: str, term_years: int,
+                 rate_pct, source: str, actor: str) -> Apor:
+        from decimal import Decimal, InvalidOperation
+        if product not in ("fixed", "variable"):
+            raise ValueError("product is fixed or variable")
+        if not 1 <= int(term_years) <= 50:
+            raise ValueError("term is 1 to 50 years")
+        try:
+            rate = Decimal(str(rate_pct))
+        except InvalidOperation:
+            raise ValueError("the rate is not a number") from None
+        if not (Decimal(0) < rate < Decimal(25)):
+            raise ValueError("the rate is out of range")
+        if not source.strip():
+            raise ValueError("name the source (the FFIEC rate spread table)")
+        row = Apor(company_id=company_id, effective_on=effective_on, product=product, term_years=int(term_years),
+                   rate_pct=str(rate), source=source.strip()[:300], entered_by=actor[:320])
+        session.add(row)
+        session.flush()
+        return row
+
+    def apor_for(self, session: Session, company_id: int, *, rate_set_on: date, product: str,
+                 term_years: int):
+        """The APOR in effect on the day the rate was set, for the nearest published term."""
+        from decimal import Decimal
+        week = session.scalar(select(Apor.effective_on).where(
+            Apor.company_id == company_id, Apor.product == product, Apor.effective_on <= rate_set_on,
+            Apor.effective_on > rate_set_on - timedelta(days=7)).order_by(Apor.effective_on.desc()))
+        if week is None:
+            return None
+        rows = session.scalars(select(Apor).where(Apor.company_id == company_id, Apor.product == product,
+                                                  Apor.effective_on == week)).all()
+        best = min(rows, key=lambda r: (abs(r.term_years - term_years), -r.term_years))
+        return Decimal(best.rate_pct)
+
+    def price_test(self, session: Session, loan):
+        """Runs the QM, HPML and high-cost tests on the latest disclosure's figures. None before any disclosure."""
+        from decimal import Decimal
+        from tmap.pods.disclosures import qm
+        ds = self.history(session, loan.id)
+        if not ds:
+            return None
+        d = ds[-1]
+        fig = d.figures or {}
+        amount = int(fig.get("loan_amount_cents") or loan.requested_amount_cents or 0)
+        apr = Decimal(str(fig["apr"])) if fig.get("apr") not in (None, "") else None
+        rate_set_on = date.fromisoformat(fig["rate_set_on"]) if fig.get("rate_set_on") else d.sent_on
+        product = "variable" if fig.get("product") in ("arm", "variable") else "fixed"
+        term_years = int(fig.get("initial_fixed_years") or round((loan.term_months or 360) / 12))
+        apor = self.apor_for(session, loan.company_id, rate_set_on=rate_set_on, product=product,
+                             term_years=term_years)
+        consummation_year = (self.clock(session, loan).earliest or d.sent_on).year
+        result = qm.run(
+            amount_cents=amount, apr=apr, apor=apor, first_lien=fig.get("lien", "first") == "first",
+            fees=d.fees or [], thresholds=self.thresholds(session, loan.company_id, consummation_year),
+            originator_comp_cents=int(fig.get("originator_comp_cents") or 0),
+            undiscounted_rate=Decimal(str(fig["undiscounted_rate_pct"])) if fig.get("undiscounted_rate_pct") else None,
+            financed_cents=sum(f["amount_cents"] for f in (d.fees or []) if f.get("financed")),
+            interest_only=bool(fig.get("interest_only")), negative_amortization=bool(fig.get("negative_amortization")),
+            balloon=bool(fig.get("balloon")), term_months=loan.term_months,
+            qm_only=bool(get_setting(session, loan.company_id, "consumer_qm_only", True)))
+        if "originator_comp_cents" not in fig:
+            result.findings.insert(0, qm.Finding("block", "Enter the loan originator compensation on the disclosure "
+                                                          "(0 if none): it counts in points and fees"))
+        return result
 
     def record_changed_circumstance(self, session: Session, loan, *, reason: str, detail: str, learned_on: date,
                                     actor: str, now: datetime | None = None) -> ChangedCircumstance:

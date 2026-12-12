@@ -32,6 +32,16 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 First owner account: `python scripts/create_owner.py --email you@example.com --name "Your Name"`.
 
+## Database changes
+
+The app upgrades its database on start-up from the migrations in `tmap/migrations/versions`,
+so data is kept across releases. After changing a model, run
+`python -m scripts.new_migration "what changed"`, read the generated file (a renamed column
+shows up as a drop plus an add; change it to an alter so the data is kept), and commit it.
+`tests/test_migrations.py` fails if a model and the migrations disagree. A database made
+before migrations existed is adopted automatically if it matches the first migration; if it
+does not, start-up stops and lists the differences instead of guessing.
+
 ## On the owner's machine (with APEX)
 
 See `local/README.md`: one install script, an APEX check, and a prompt for a local Claude Code session.

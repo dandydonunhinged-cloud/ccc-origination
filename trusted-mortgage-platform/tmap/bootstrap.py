@@ -49,7 +49,16 @@ def build_registry() -> Registry:
 
 
 def init_db(engine) -> None:
-    Base.metadata.create_all(engine)
+    """Bring the database to the current schema.
+
+    A throwaway in-memory database (the tests) is built straight from the models, which is
+    faster; anything that keeps data is migrated, so existing loan files are never rebuilt.
+    """
+    if engine.url.drivername.startswith("sqlite") and engine.url.database in (None, "", ":memory:"):
+        Base.metadata.create_all(engine)
+        return
+    from tmap.kernel import migrate
+    migrate.upgrade(engine)
 
 
 def ensure_company(session, slug: str = DEFAULT_COMPANY[0], name: str = DEFAULT_COMPANY[1]) -> Company:

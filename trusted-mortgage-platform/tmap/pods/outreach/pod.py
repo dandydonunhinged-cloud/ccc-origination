@@ -5,6 +5,7 @@ A live connector must refuse any template that has no named approver.
 """
 from __future__ import annotations
 
+import os
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -23,6 +24,16 @@ STUCK_AFTER = timedelta(hours=36)  # longer than any overnight or Sunday wait fo
 RETRY_AFTER = timedelta(minutes=30)
 COMPLAINT_LIMIT, COMPLAINT_MIN_SENT = 0.05, 20
 POSTAL_UNSET = "[postal address not set]"
+URL_UNSET = "https://example.invalid"
+# A message held for a fixable setting (address, web address) is dropped once it is this old: a welcome
+# email that arrives weeks late does more harm than good.
+HOLD_LIMIT = timedelta(days=3)
+
+
+def public_base(session, company_id: int) -> str:
+    """Where unsubscribe links point: the company setting, else the server's public address."""
+    base = get_setting(session, company_id, "public_base_url") or os.environ.get("TMAP_PUBLIC_URL") or URL_UNSET
+    return str(base).rstrip("/")
 
 
 @dataclass(frozen=True)
@@ -237,7 +248,7 @@ class OutreachPod(Pod):
 
     def _queue(self, session, enrolment, contact, template, address, now) -> Message:
         token = secrets.token_urlsafe(24)
-        base = get_setting(session, enrolment.company_id, "public_base_url", "https://example.invalid")
+        base = public_base(session, enrolment.company_id)
         company = session.get(Company, enrolment.company_id).name
         fields = {"first_name": contact["full_name"].split()[0], "company": company,
                   "postal_address": get_setting(session, enrolment.company_id, "company_postal_address",
@@ -257,6 +268,7 @@ class OutreachPod(Pod):
         return message
 
     def _send_due(self, session: Session, now: datetime) -> dict:
+        from tmap.pods.compliance.pod import Decision
         crm, compliance = self.registry.get("crm"), self.registry.get("compliance")
         stats = {"sent": 0, "held": 0, "cancelled": 0}
         session.flush()
@@ -268,6 +280,8 @@ class OutreachPod(Pod):
                 consent=contact[f"consent_{m.channel}"], state=contact["state"], now=now)
             if decision.allowed and self.connector.live:
                 decision = self._live_ready(session, m) or decision
+            if not decision.allowed and decision.retry_later and now - m.queued_at > HOLD_LIMIT:
+                decision = Decision(False, f"held over {HOLD_LIMIT.days} days: {decision.reason}"[:200])
             if not decision.allowed and decision.retry_later:
                 m.send_after, m.status_reason = now + RETRY_AFTER, decision.reason
                 stats["held"] += 1
@@ -278,7 +292,10 @@ class OutreachPod(Pod):
                 try:
                     m.provider_id = self.connector.send(m)
                 except Exception as exc:  # the connector failed; try again later
-                    m.send_after, m.status_reason = now + RETRY_AFTER, f"send failed: {exc!r}"[:200]
+                    # Only the error's type and our own SendError text: a library error can carry URLs.
+                    from tmap.kernel.messaging import SendError
+                    detail = str(exc) if isinstance(exc, SendError) else type(exc).__name__
+                    m.send_after, m.status_reason = now + RETRY_AFTER, f"send failed: {detail}"[:200]
                     stats["held"] += 1
                     continue
                 m.status, m.sent_at, m.status_reason = "sent", now, None
@@ -297,8 +314,19 @@ class OutreachPod(Pod):
             Template.version == m.template_version)).one()
         if not template.approved_by:
             return Decision(False, "template has no named approver")
+        # The address and web address can be fixed after the message was queued: fill them in now,
+        # or hold the message (up to HOLD_LIMIT) until the owner sets them.
+        postal = get_setting(session, m.company_id, "company_postal_address")
+        base = public_base(session, m.company_id)
+        if POSTAL_UNSET in m.body and postal:
+            m.body = m.body.replace(POSTAL_UNSET, postal)
+        if URL_UNSET in m.body + str(m.headers) and base != URL_UNSET:
+            m.body = m.body.replace(URL_UNSET, base)
+            m.headers = {k: v.replace(URL_UNSET, base) for k, v in (m.headers or {}).items()}
         if POSTAL_UNSET in m.body:
-            return Decision(False, "company postal address is not set")
+            return Decision(False, "company postal address is not set", retry_later=True)
+        if URL_UNSET in m.body or not base.startswith("https://"):
+            return Decision(False, "the public web address (https) is not set", retry_later=True)
         return None
 
     # -- inbound -----------------------------------------------------------

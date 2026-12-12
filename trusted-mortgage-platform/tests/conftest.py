@@ -45,6 +45,7 @@ def env(monkeypatch, tmp_path):
     """Every test gets its own encryption key and document store, and cheap password hashing."""
     from tmap.pods.access import pod as access_pod
     monkeypatch.setenv("TMAP_SECRET_KEY", crypto.new_key())
+    monkeypatch.delenv("TMAP_LIVE_MESSAGING", raising=False)  # nothing sends for real in tests
     monkeypatch.setenv("TMAP_STORAGE_DIR", str(tmp_path / "store"))
     monkeypatch.setitem(access_pod.SCRYPT, "n", 2**10)
 

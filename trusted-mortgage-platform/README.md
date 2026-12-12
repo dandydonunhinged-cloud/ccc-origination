@@ -7,7 +7,7 @@ Build and test only until the licence is active in June 2027: no live consumer t
 
 - `tmap/kernel/`: records, audit log, event bus, self-checks, weekly review.
 - `tmap/pods/`: one folder per pod. Built so far: `capture`, `crm`, `access` (sign-in, admin API and the staff screens at `/admin`),
-  `compliance`, `outreach` (sandbox sending only: nothing leaves the system yet),
+  `compliance`, `outreach` (sandbox sending unless live messaging is switched on),
   `prospecting` (CSV import and a sandbox property-data search), `site` (public pages, calculators and
   lead forms; preview mode until launch).
 - `tmap/catalog.py`: every pod, its neighbours, its checks and its target date.
@@ -62,6 +62,36 @@ Commands:
 - `python scripts/migrate_storage.py --dry-run`, then without `--dry-run`, copies existing local files to the bucket
   (as stored, still encrypted). It skips objects already there, so it is safe to re-run, and prints counts only.
   Switch `TMAP_STORAGE=s3` after it reports `failed 0`; keep the local directory until you have checked a download.
+
+## Live email and text
+
+Nothing sends for real by default: outreach, portal sign-in links and partner mail all use sandbox senders.
+They switch to real senders only when `TMAP_LIVE_MESSAGING=1` **and** every variable for that sender is set
+(otherwise that channel stays in the sandbox). Set these in the environment or `.env`; never commit them.
+
+- Email (SMTP, always encrypted: STARTTLS, or SSL on port 465): `TMAP_SMTP_HOST`, `TMAP_SMTP_PORT`
+  (default 587), `TMAP_SMTP_USER`, `TMAP_SMTP_PASSWORD`, `TMAP_MAIL_FROM`.
+- Text (Twilio): `TMAP_TWILIO_ACCOUNT_SID`, `TMAP_TWILIO_AUTH_TOKEN`, and either `TMAP_SMS_FROM` (E.164, like
+  `+12145550100`) or `TMAP_TWILIO_MESSAGING_SERVICE_SID`.
+- `TMAP_PUBLIC_URL`: the public https address of this app. Links in mail and the inbound text check use it.
+- Inbound texts: point the Twilio number's "A message comes in" webhook (HTTP POST) at
+  `{TMAP_PUBLIC_URL}/hooks/twilio/sms`. Requests are accepted only with a valid `X-Twilio-Signature`; STOP
+  opts the person out and any other reply opens a task.
+
+Before turning it on:
+
+- Set up SPF, DKIM and DMARC for the sending domain, or mail will land in spam or be rejected.
+- Register for Twilio A2P 10DLC (brand and campaign) before sending any US text, or carriers will block it.
+- Outreach templates still need a named approver, and the company postal address must be set; live sending
+  refuses both until they are.
+- A failed send leaves the message queued and it is retried every 30 minutes.
+
+Check a sender with one test message (prints success or the error, never credentials):
+
+```
+python scripts/send_test_message.py --email you@example.com
+python scripts/send_test_message.py --sms +12145550100
+```
 
 ## Database changes
 

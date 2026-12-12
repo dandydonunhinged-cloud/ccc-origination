@@ -251,9 +251,35 @@ def test_live_sending_refuses_unapproved_wording_and_a_missing_postal_address(se
                            actor="owner")
     capture(session, registry, company, email="two@example.com", phone=None)
     assert messages(session)[1].status_reason == "company postal address is not set" and sent == []
+    assert messages(session)[1].status == "queued"  # held, not lost: the owner can still fix it
     set_setting(session, company.id, "company_postal_address", "1 Main St, Dallas, TX 75201", actor="owner")
     capture(session, registry, company, email="three@example.com", phone=None)
-    assert sent == ["three@example.com"] and messages(session)[2].sandbox is False
+    assert messages(session)[2].status_reason == "the public web address (https) is not set" and sent == []
+    set_setting(session, company.id, "public_base_url", "https://loans.example.com", actor="owner")
+    bus.run_cycle(session, registry, T0 + timedelta(minutes=31))
+    assert sorted(sent) == ["three@example.com", "two@example.com"]
+    two = messages(session)[1]
+    assert "1 Main St, Dallas" in two.body and "https://loans.example.com/u/" in two.body
+    assert "example.invalid" not in two.body + str(two.headers)
+    assert messages(session)[2].sandbox is False
+
+
+def test_a_message_held_for_a_missing_setting_is_dropped_after_three_days(session, registry, company, outreach):
+    class Live:
+        live = True
+
+        def send(self, message):
+            raise AssertionError("must not send")
+
+    outreach.connector = Live()
+    t = outreach.template(session, company.id, "lead_welcome")
+    outreach.save_template(session, company.id, t.key, t.channel, t.subject, t.body, approved_by="Counsel A",
+                           actor="owner")
+    capture(session, registry, company, email="late@example.com", phone=None)
+    assert messages(session)[0].status == "queued"
+    bus.run_cycle(session, registry, T0 + timedelta(days=3, hours=1))
+    m = messages(session)[0]
+    assert m.status == "cancelled" and m.status_reason.startswith("held over 3 days")
 
 
 def test_a_failing_connector_is_retried_not_lost(session, registry, company, outreach):

@@ -23,6 +23,8 @@ from tmap.pods.closing.screens import build_closing_screens
 from tmap.pods.funding.screens import build_funding_screens
 from tmap.pods.portal.screens import build_portal_screens
 from tmap.pods.portal.staff_screens import build_portal_staff_screens
+from tmap.pods.partners.screens import build_partner_screens
+from tmap.pods.partners.staff_screens import build_partner_staff_screens
 from tmap.pods.capture.pod import LeadIn
 from tmap.pods.site.routes import build_router as build_site_router
 
@@ -91,5 +93,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     app.include_router(build_funding_screens(session_factory, registry, company_id))
     app.include_router(build_portal_staff_screens(session_factory, registry, company_id))
     app.include_router(build_portal_screens(session_factory, registry, company_id))
+    app.include_router(build_partner_staff_screens(session_factory, registry, company_id))
+    app.include_router(build_partner_screens(session_factory, registry, company_id))
     app.include_router(build_site_router(session_factory, registry, company_id))
     return app

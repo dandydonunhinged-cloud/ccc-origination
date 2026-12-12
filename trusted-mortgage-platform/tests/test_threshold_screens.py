@@ -179,10 +179,10 @@ def test_rates_are_listed_most_recent_first(staff, session):
     for day, rate in (("2026-11-19", "6.100"), ("2026-12-03", "6.375"), ("2026-11-26", "6.250")):
         post(staff, APOR, **apor_fields(effective_on=day, rate_pct=rate))
     page = staff.get(APOR).text
-    assert page.index("6.375%") < page.index("6.250%") < page.index("6.100%")
+    assert page.index("6.375%") < page.index("6.25%") < page.index("6.1%")  # stored as published, no padding
     post(staff, APOR, **apor_fields(product="variable", term_years="5", rate_pct="5.9"))
     page = staff.get(APOR).text
-    assert "Adjustable rate" in page and "5.9%" in page and page.index("6.375%") < page.index("6.250%")
+    assert "Adjustable rate" in page and "5.9%" in page and page.index("6.375%") < page.index("6.25%")
 
 
 def test_the_list_is_paginated_by_fifty(staff, session, company):

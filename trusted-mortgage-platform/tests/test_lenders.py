@@ -166,6 +166,33 @@ def test_overdue_row_marked_stale_with_exactly_one_task(session, company, pod, p
     assert len(session.scalars(select(Task).where(Task.kind == "reverify_lenders")).all()) == 1
 
 
+def test_the_reverify_task_closes_once_nothing_is_stale(session, pod, program):
+    t = tier(session, pod, program)
+    verify(session, pod, "guideline", t, when=T0 - timedelta(days=91))
+    checks_by_name(pod)["guidelines_past_verification"].remedy(session, T0)
+    session.commit()
+    current = checks_by_name(pod)["reverify_task_current"]
+    assert current.fn(session, T0).ok  # still stale: the task is rightly open
+    verify(session, pod, "guideline", t, when=T0)
+    session.commit()
+    assert not current.fn(session, T0).ok
+    current.remedy(session, T0)
+    session.commit()
+    task = session.scalars(select(Task).where(Task.kind == "reverify_lenders")).one()
+    assert task.done_at is not None and current.fn(session, T0).ok
+
+
+def test_the_weekly_count_is_rows_coming_due_not_rows_already_overdue(session, pod, program):
+    soon = pod.add_guideline(session, program, {"max_ltv": 70}, source="x", actor="t", name="Tier A")
+    late = pod.add_guideline(session, program, {"max_ltv": 65}, source="x", actor="t", name="Tier B")
+    session.commit()
+    verify(session, pod, "guideline", soon, when=T0 - timedelta(days=80))
+    verify(session, pod, "guideline", late, when=T0 - timedelta(days=95))
+    session.commit()
+    found = {f["kind"]: f for f in pod.optimize(session, T0)}
+    assert found["due_for_reverification_in_14_days"]["count"] == 1
+
+
 def test_two_overdue_rows_still_one_task(session, pod, program):
     a, b = tier(session, pod, program, max_ltv=70), tier(session, pod, program, max_ltv=65)
     for row in (a, b):

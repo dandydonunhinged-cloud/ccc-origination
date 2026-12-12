@@ -306,6 +306,14 @@ class LendersPod(Pod):
             rows += session.scalars(select(model).where(model.status == "verified", model.verified_at < cutoff)).all()
         return rows
 
+    def _finished_reverify_tasks(self, session: Session) -> list[Task]:
+        """Open re-verification tasks for companies that have nothing stale left."""
+        stale: set[int] = set()
+        for model in VERIFIABLE.values():
+            stale |= {self._company_of(session, r) for r in session.scalars(select(model).where(model.status == "stale"))}
+        return [t for t in session.scalars(select(Task).where(Task.kind == "reverify_lenders", Task.done_at.is_(None)))
+                if t.company_id not in stale]
+
     def _expired_sheets(self, session: Session, now: datetime) -> list[RateSheet]:
         return session.scalars(select(RateSheet).where(RateSheet.status == "verified",
                                                        RateSheet.effective_to <= now)).all()
@@ -329,6 +337,14 @@ class LendersPod(Pod):
                                            "loan files. Re-check it against the lenders' current material.",
                                      due_at=now))
 
+        def task_current(session, now):
+            n = len(self._finished_reverify_tasks(session))
+            return CheckResult(n == 0, f"{n} re-verification task(s) open with nothing left to re-verify")
+
+        def close_tasks(session, now):
+            for task in self._finished_reverify_tasks(session):
+                task.done_at = now
+
         def expired(session, now):
             n = len(self._expired_sheets(session, now))
             return CheckResult(n == 0, f"{n} rate sheet(s) are past their effective window")
@@ -340,15 +356,18 @@ class LendersPod(Pod):
         return [
             Check("guidelines_past_verification", overdue, remedy=mark_stale,
                   description=f"Every verified row was checked in the last {VERIFY_DAYS} days"),
+            Check("reverify_task_current", task_current, remedy=close_tasks,
+                  description="The re-verification task closes once every stale row is verified again"),
             Check("rate_sheets_expired", expired, remedy=retire_expired,
                   description="No rate sheet is used past its effective window"),
         ]
 
     # -- weekly review -----------------------------------------------------------
     def optimize(self, session: Session, now: datetime) -> list[dict]:
-        soon = now + timedelta(days=14) - timedelta(days=VERIFY_DAYS)
+        cutoff = now - timedelta(days=VERIFY_DAYS)
+        soon = cutoff + timedelta(days=14)
         due = session.scalar(select(func.count()).select_from(GuidelineTier).where(
-            GuidelineTier.status == "verified", GuidelineTier.verified_at < soon))
+            GuidelineTier.status == "verified", GuidelineTier.verified_at >= cutoff, GuidelineTier.verified_at < soon))
         by_status = session.execute(select(GuidelineTier.status, func.count()).group_by(GuidelineTier.status)
                                     .order_by(GuidelineTier.status)).all()
         findings = [{"kind": "guidelines_by_status", "rows": [list(r) for r in by_status]},

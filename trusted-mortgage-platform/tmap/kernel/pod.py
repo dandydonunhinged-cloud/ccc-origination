@@ -32,6 +32,8 @@ class Pod:
     name: str = ""
     version: str = "0.1.0"
     emits: frozenset[str] = frozenset()
+    # True when tick() makes slow external calls (AI, vendors): web requests leave it to the worker.
+    background_only: bool = False
 
     def __init__(self) -> None:
         self.registry: Registry | None = None

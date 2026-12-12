@@ -13,6 +13,7 @@ from tmap.kernel.models import Delivery, Fault
 from tmap.pods.access.routes import build_router
 from tmap.pods.access.screens import build_screens
 from tmap.pods.intake.screens import build_intake_screens
+from tmap.pods.documents.screens import build_documents_screens
 from tmap.pods.capture.pod import LeadIn
 from tmap.pods.site.routes import build_router as build_site_router
 
@@ -45,7 +46,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
             registry.get("capture").submit(s, company_id, lead,
                                            ip=request.client.host if request.client else None)
             s.commit()
-            bus.run_cycle(s, registry)
+            bus.run_cycle(s, registry, in_request=True)
         # Same answer whatever happened, so the form reveals nothing to bots.
         return {"status": "received"}
 
@@ -53,7 +54,7 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
         with session_factory() as s:
             found = registry.get("outreach").unsubscribe(s, token)
             s.commit()
-            bus.run_cycle(s, registry)
+            bus.run_cycle(s, registry, in_request=True)
         return found
 
     @app.get("/u/{token}", response_class=HTMLResponse)
@@ -72,5 +73,6 @@ def create_app(session_factory=None, registry=None) -> FastAPI:
     app.include_router(build_router(session_factory, registry, company_id))
     app.include_router(build_screens(session_factory, registry, company_id))
     app.include_router(build_intake_screens(session_factory, registry, company_id))
+    app.include_router(build_documents_screens(session_factory, registry, company_id))
     app.include_router(build_site_router(session_factory, registry, company_id))
     return app

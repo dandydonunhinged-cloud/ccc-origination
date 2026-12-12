@@ -162,7 +162,7 @@ def build_router(session_factory, registry, company_id: int) -> APIRouter:
             registry.get("capture").submit(s, company_id, lead, ip=ip,
                                            consent_text_version=shown_consent_version(s, form))
             s.commit()
-            bus.run_cycle(s, registry)
+            bus.run_cycle(s, registry, in_request=True)
         return RedirectResponse(render.THANK_YOU, status_code=303)
 
     @router.post("/apply", include_in_schema=False)

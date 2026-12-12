@@ -110,6 +110,9 @@ def test_signed_links_expire_and_cannot_be_forged():
         storage.open_link(token, now=T0 + timedelta(minutes=11))
     with pytest.raises(Exception):
         storage.open_link(token[:-2] + ("AA" if not token.endswith("AA") else "BB"), now=T0)
+    for junk in ("", "abc", "é.é", token.split(".")[0] + ".ñ"):
+        with pytest.raises(ValueError):
+            storage.open_link(junk, now=T0)
 
 
 # -- parsing ------------------------------------------------------------------------------------
@@ -348,3 +351,60 @@ def test_reserves_count_only_what_is_left_after_closing():
     assert reserves(50_000_00, 30_000_00)["result"] == "pass"
     assert reserves(30_000_00, 25_000_00)["result"] == "fail"                         # 2.5 months
     assert reserves(10_000_00, 25_000_00)["reason"].startswith("0.00 months")         # short to close
+
+
+def test_rejecting_every_fact_does_not_accept_the_document(session, registry, company):
+    pod = docs_pod(registry, {"bank_statement": BANK})
+    loan = completed_file(session, registry, company)
+    _, req, doc = upload_statement(session, registry, loan)
+    pod.read(session, doc, now=T0)
+    for f in pod.facts(session, doc.id):
+        pod.reject_fact(session, f, actor="owner", now=T0)
+    assert doc.status == "needs_review" and "No fact" in doc.review_note
+    assert req.status == "received"
+
+
+def test_decided_documents_are_closed_to_changes(session, registry, company):
+    pod = docs_pod(registry, {"bank_statement": BANK})
+    loan = completed_file(session, registry, company)
+    _, req, doc = upload_statement(session, registry, loan)
+    pod.read(session, doc, now=T0)
+    fact = pod.facts(session, doc.id)[0]
+    pod.reject_document(session, doc, actor="owner", reason="Wrong account")
+    with pytest.raises(ValueError):
+        pod.confirm_fact(session, fact, actor="owner")
+    with pytest.raises(ValueError):
+        pod.reject_document(session, doc, actor="owner", reason="again")
+    other = next(r for r in pod.requirements(session, loan.id) if r.code == "photo_id")
+    pod.waive(session, other, actor="owner", reason="on file from a prior loan")
+    with pytest.raises(ValueError):
+        pod.waive(session, other, actor="owner", reason="twice")
+    pod.upload(session, loan, make_pdf(["Driver licence", "Pat Example " * 5]), filename="id.pdf", actor="owner",
+               requirement=other, now=T0)
+    assert other.status == "received"
+
+
+def test_orphaned_encrypted_files_are_removed_after_a_day(session, registry, company):
+    import os
+    pod = docs_pod(registry)
+    loan = completed_file(session, registry, company)
+    _, _, doc = upload_statement(session, registry, loan)
+    orphan = pod.store.put(b"%PDF-1.4 left behind by a failed commit")
+    old = (T0 - timedelta(days=2)).timestamp()
+    for key in (orphan.key, doc.blob_key):
+        os.utime(pod.store._path(key), (old, old))
+    result = sentinel.run_checks(session, registry, now=T0)
+    assert not pod.store.exists(orphan.key) and pod.store.exists(doc.blob_key)
+    assert result["auto_corrected"] >= 1
+
+
+def test_web_requests_leave_ai_reading_to_the_worker(session, registry, company):
+    reader = Reader({"bank_statement": BANK})
+    pod = docs_pod(registry)
+    pod._router.providers["sandbox"].responder = reader
+    loan = completed_file(session, registry, company)
+    _, _, doc = upload_statement(session, registry, loan)
+    bus.run_cycle(session, registry, now=T0, in_request=True)
+    assert doc.status == "received" and reader.calls == 0
+    bus.run_cycle(session, registry, now=T0)
+    assert doc.status == "read" and reader.calls == 1

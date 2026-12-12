@@ -113,6 +113,13 @@ class LocalStore:
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
 
+    def stored(self) -> list[tuple[str, float]]:
+        """(key, modified time) of every stored file, for finding files no record points to."""
+        if not self.root.is_dir():
+            return []
+        return [(f.name, f.stat().st_mtime) for f in self.root.glob("??/*")
+                if f.is_file() and f.name.isalnum()]
+
 
 def rewrap(wrapped_key: str) -> str:
     """Re-encrypt a file key under the current platform key (after rotation)."""
@@ -147,10 +154,11 @@ def open_link(token: str, now: datetime | None = None) -> tuple[int, int]:
     try:
         body, sig = token.split(".", 1)
         good = _b64(hmac.new(_link_key(), body.encode(), hashlib.sha256).digest())
-        if not hmac.compare_digest(sig, good):
+        if not hmac.compare_digest(sig.encode("utf-8", "replace"), good.encode()):
             raise ValueError
         claims = json.loads(_unb64(body))
-    except (ValueError, json.JSONDecodeError):
+        int(claims["d"]), int(claims["u"]), float(claims["e"])
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
         raise ValueError("invalid link") from None
     if (now or utcnow()).timestamp() >= claims["e"]:
         raise ValueError("link expired")

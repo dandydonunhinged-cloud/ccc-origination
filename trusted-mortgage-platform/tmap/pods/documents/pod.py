@@ -143,6 +143,7 @@ def _names_match(a: str, b: str) -> bool:
 
 class DocumentsPod(Pod):
     name = "documents"
+    background_only = True  # reading calls the AI layer
     emits = frozenset({"document.received", "document.fact.verified", "document.checklist.complete"})
 
     def __init__(self, store: storage.LocalStore | None = None, router: ai.AIRouter | None = None):
@@ -217,6 +218,8 @@ class DocumentsPod(Pod):
     def waive(self, session: Session, req: Requirement, *, actor: str, reason: str) -> None:
         if not reason.strip():
             raise ValueError("a reason is required to waive a document")
+        if req.status in ("accepted", "waived"):
+            raise ValueError(f"this item is already {req.status}")
         req.status, req.note = "waived", reason.strip()[:500]
         audit(session, company_id=req.company_id, actor=actor, entity="loan_file", entity_id=req.loan_file_id,
               action="waive", after={"requirement_id": req.id, "code": req.code, "reason": req.note})
@@ -251,8 +254,8 @@ class DocumentsPod(Pod):
                        wrapped_key=stored.wrapped_key, uploaded_by=actor[:320], uploaded_at=now)
         session.add(doc)
         session.flush()
-        if requirement is not None and requirement.status == "needed":
-            requirement.status = "received"
+        if requirement is not None and requirement.status in ("needed", "waived"):
+            requirement.status = "received"  # a document sent for a waived item is still reviewed
         audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
               action="upload", after={"document_id": doc.id, "code": code, "size": doc.size})
         self.emit(session, "document.received", {"loan_file_id": loan.id, "document_id": doc.id, "code": code},
@@ -345,8 +348,15 @@ class DocumentsPod(Pod):
         return out
 
     # -- a person confirms ------------------------------------------------------------------
+    def _open_for_decisions(self, session: Session, fact: Fact) -> Document:
+        doc = session.get(Document, fact.document_id)
+        if doc.status in ("rejected", "accepted"):
+            raise ValueError(f"the document is {doc.status}; its facts can no longer change")
+        return doc
+
     def confirm_fact(self, session: Session, fact: Fact, *, actor: str, value=None,
                      now: datetime | None = None) -> Fact:
+        self._open_for_decisions(session, fact)
         if fact.status != "proposed":
             raise ValueError("this fact has already been decided")
         now = now or utcnow()
@@ -385,6 +395,7 @@ class DocumentsPod(Pod):
         return self.confirm_fact(session, existing, actor=actor, value=value, now=now)
 
     def reject_fact(self, session: Session, fact: Fact, *, actor: str, now: datetime | None = None) -> Fact:
+        self._open_for_decisions(session, fact)
         if fact.status != "proposed":
             raise ValueError("this fact has already been decided")
         fact.status, fact.confirmed_by, fact.confirmed_at = "rejected", actor[:320], now or utcnow()
@@ -396,6 +407,8 @@ class DocumentsPod(Pod):
     def reject_document(self, session: Session, doc: Document, *, actor: str, reason: str) -> None:
         if not reason.strip():
             raise ValueError("say why the document is rejected, so the borrower can fix it")
+        if doc.status == "rejected":
+            raise ValueError("this document is already rejected")
         doc.status, doc.review_note, doc.decided_by, doc.decided_at = "rejected", reason.strip()[:500], actor, utcnow()
         req = session.get(Requirement, doc.requirement_id) if doc.requirement_id else None
         if req is not None and req.status in ("received", "accepted"):
@@ -414,6 +427,11 @@ class DocumentsPod(Pod):
     def _maybe_accept(self, session: Session, doc: Document, actor: str, now: datetime) -> None:
         facts = self.facts(session, doc.id)
         if doc.status not in ("read", "needs_review") or not facts or any(f.status == "proposed" for f in facts):
+            return
+        if not any(f.status in ("confirmed", "corrected") for f in facts):
+            # Nothing on it could be confirmed: it proves nothing, so a person must reject it or enter values.
+            doc.status = "needs_review"
+            doc.review_note = "No fact on this document was confirmed. Reject it, or enter the values it shows."
             return
         doc.status, doc.decided_by, doc.decided_at = "accepted", actor, now
         req = session.get(Requirement, doc.requirement_id) if doc.requirement_id else None
@@ -493,12 +511,30 @@ class DocumentsPod(Pod):
                        if not self.store.exists(d.blob_key)]
             return CheckResult(not missing, f"stored files missing for documents {missing[:20]}")
 
+        def orphans(session, now):
+            n = len(self._orphans(session, now))
+            return CheckResult(n == 0, f"{n} stored file(s) older than a day that no document points to")
+
+        def remove_orphans(session, now):
+            for key in self._orphans(session, now):
+                self.store.delete(key)
+
         return [
+            Check("orphan_files", orphans, remedy=remove_orphans,
+                  description="Encrypted files left by a failed upload are removed after a day"),
             Check("uploads_unread", unread, remedy=requeue, description="Every upload is read within 15 minutes"),
             Check("facts_waiting", waiting, remedy=task, description="Facts waiting over a day have a task"),
             # No remedy: a missing file has to be found or requested again by a person.
             Check("stored_files_present", missing_blobs, description="Every document's encrypted file exists"),
         ]
+
+    def _orphans(self, session: Session, now: datetime) -> list[str]:
+        cutoff = (now - timedelta(days=1)).timestamp()
+        old = [k for k, mtime in self.store.stored() if mtime < cutoff]
+        if not old:
+            return []
+        known = set(session.scalars(select(Document.blob_key).where(Document.blob_key.in_(old))))
+        return [k for k in old if k not in known]
 
     def _waiting_without_task(self, session: Session, now: datetime) -> list[Document]:
         tasked = set(session.scalars(select(Task.entity_id).where(Task.kind == "confirm_document_facts",

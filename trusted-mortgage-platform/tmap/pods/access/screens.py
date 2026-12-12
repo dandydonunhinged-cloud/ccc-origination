@@ -223,7 +223,7 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
 
     def finish(s) -> None:
         s.commit()
-        bus.run_cycle(s, registry)
+        bus.run_cycle(s, registry, in_request=True)
 
     def forbidden(ctx: Ctx | None, text: str = "Your role does not allow this.") -> HTMLResponse:
         return shell("Not allowed", f"<p>{e(text)}</p>" + back_link("/admin", "Back to the dashboard"),

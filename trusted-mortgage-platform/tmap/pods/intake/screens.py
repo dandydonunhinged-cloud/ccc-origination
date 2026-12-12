@@ -196,7 +196,7 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
 
     def finish(s) -> None:
         s.commit()
-        bus.run_cycle(s, registry)
+        bus.run_cycle(s, registry, in_request=True)
 
     def forbidden(ctx: Ctx, text: str = "Your role does not allow this.") -> HTMLResponse:
         return shell("Not allowed", f"<p>{e(text)}</p>" + back_link("/admin", "Back to the dashboard"),
@@ -377,6 +377,7 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         if error:
             body += f'<p class="err" role="alert">{e(error)}</p>'
         body += back_link("/admin/loans", "All loan files")
+        body += back_link(f"/admin/loans/{loan.id}/documents", "Documents for this file")
         if loan.lead_id is not None:
             body += back_link(f"/admin/leads/{loan.lead_id}", "The lead this file came from")
         facts = [("Section", loan.section), ("Status", loan.status), ("Step", loan.step),

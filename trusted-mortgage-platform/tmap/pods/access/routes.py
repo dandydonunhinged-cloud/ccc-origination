@@ -68,7 +68,7 @@ def build_router(session_factory, registry, company_id: int) -> APIRouter:
 
     def finish(s):
         s.commit()
-        bus.run_cycle(s, registry)
+        bus.run_cycle(s, registry, in_request=True)
 
     # -- sign-in -----------------------------------------------------------
     @router.post("/api/auth/sign-in")

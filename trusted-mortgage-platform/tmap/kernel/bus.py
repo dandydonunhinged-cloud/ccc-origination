@@ -65,9 +65,13 @@ def dispatch(session: Session, registry: Registry, now: datetime | None = None,
     return stats
 
 
-def run_cycle(session: Session, registry: Registry, now: datetime | None = None, rounds: int = 10) -> dict:
+def run_cycle(session: Session, registry: Registry, now: datetime | None = None, rounds: int = 10,
+              in_request: bool = False) -> dict:
     """One full turn: deliver events until none are left, run each pod's scheduled
-    work, then deliver what that produced. An event chain settles inside one cycle."""
+    work, then deliver what that produced. An event chain settles inside one cycle.
+
+    `in_request=True` is for a web request settling what it just caused: pods marked
+    `background_only` (slow external calls such as AI reading) are left to the worker."""
     # With no fixed time, read the clock afresh each round: an event made a moment
     # ago is stamped later than the time this cycle started.
     clock = (lambda: now) if now is not None else utcnow
@@ -83,6 +87,8 @@ def run_cycle(session: Session, registry: Registry, now: datetime | None = None,
 
     drain()
     for pod in registry.pods():
+        if in_request and pod.background_only:
+            continue
         try:
             with session.begin_nested():
                 out = pod.tick(session, clock())

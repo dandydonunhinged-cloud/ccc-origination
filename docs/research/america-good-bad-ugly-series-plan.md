@@ -50,6 +50,17 @@ checkbox at upload still gets ticked. Seasons with living people: decide the loo
 Priced 12 Dec on the connected vidIQ generator: 374 credits for one narrated one-minute episode
 (about 11,200 for 30); the account held 150. A 20-second test costs 134. Not started.
 
+## Production tools (set by Don, 12 Dec)
+
+Use the Adobe subscription Don already pays for. Do not spend on other paid generators without asking.
+What the Adobe connector in a cloud session can do (checked 12 Dec, signed-in account): find assets
+already in the account including Firefly generations, assemble clips and audio into a timeline and
+render it (up to 10 minutes), resize to 9:16, export, clean up speech audio, image edits, Express
+layouts, send an MP4 to the Firefly video editor. What it cannot do: generate images or video, and it
+has no Animate. Generation has to happen in the Firefly app or the desktop apps on Don's computer,
+using the subscription's generative credits; the results then appear in the account for assembly.
+One vidIQ test of episode 1 (20 seconds, 134 credits) was made before this rule was set.
+
 ## The title
 
 Titles are not protected by copyright, and "the good, the bad and the ugly" is in common use as a

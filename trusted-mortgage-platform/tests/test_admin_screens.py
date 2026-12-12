@@ -15,6 +15,8 @@ from tmap.pods.crm.pod import Lead
 from tmap.pods.outreach.pod import Message
 from tmap.pods.prospecting.pod import Prospect
 
+from .conftest import license_consumer
+
 PW = "correct horse battery"
 LEAD = dict(full_name="Pat Example", email="pat@example.com", state="TX", segment="investor",
             credit_range="740+", consent_email=True)
@@ -291,6 +293,10 @@ def test_suppression_normalises_phones_and_rejects_junk(owner_client, session):
 
 
 def test_owner_changes_markets_and_wording_and_records_review(owner_client, session, access, company, registry):
+    refused = post(owner_client, "/admin/compliance/markets", markets="tx investor\nOK, consumer\n")
+    assert refused.status_code in (400, 422) and "licence" in refused.text
+    license_consumer(session, registry, company, state="OK")
+    session.commit()
     r = post(owner_client, "/admin/compliance/markets", markets="tx investor\nOK, consumer\n")
     assert r.headers["location"].endswith("msg=markets")
     session.expire_all()

@@ -174,6 +174,7 @@ class DisclosuresPod(Pod):
         now = now or utcnow()
         if loan.section != "consumer":
             raise ValueError("disclosures are for consumer loans")
+        self.registry.get("compliance").require_consumer_licence(session, loan, sent_on)
         if kind not in KINDS or issued_by not in ISSUERS or method not in R.METHODS:
             raise ValueError("unknown kind, issuer or delivery method")
         if acknowledged_on is not None and not (receipt_evidence or "").strip():

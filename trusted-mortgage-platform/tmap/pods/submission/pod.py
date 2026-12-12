@@ -120,6 +120,7 @@ class SubmissionPod(Pod):
         if problems:
             raise ValueError("Cannot submit: " + "; ".join(problems))
         now = now or utcnow()
+        self.registry.get("compliance").require_consumer_licence(session, loan, now.date())
         uw = self._uw(loan)
         run = uw.current_run(session, loan.id)
         estimate = {}

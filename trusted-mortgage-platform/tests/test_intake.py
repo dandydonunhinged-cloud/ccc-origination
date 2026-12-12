@@ -9,7 +9,7 @@ from tmap.pods.capture.pod import LeadIn
 from tmap.pods.crm.pod import Lead
 from tmap.pods.intake.pod import LoanFile, Party, cents, date_of_birth, deal_totals, tax_id
 
-from .conftest import T0
+from .conftest import T0, certify
 
 LEAD = dict(full_name="Pat Example", email="pat@example.com", phone="(214) 555-0100", state="TX",
             segment="investor", purpose="fix-flip", credit_range="700-739", consent_email=True)
@@ -66,6 +66,14 @@ def test_three_property_reference_deal_is_one_loan(session, registry, company):
                         rehab_budget=15_000, after_repair_value=205_000, **common)
     intake.set_request(session, loan, purpose="purchase", loan_type="blanket", requested_amount=400_000,
                        term_months=12, actor="owner")
+    assert intake.missing_facts(session, loan) == ["business-purpose certification: not signed"]
+    with pytest.raises(ValueError, match="borrower or guarantor named"):
+        intake.certify_business_purpose(session, loan, certified_by="Someone Else", method="e_sign",
+                                        signed_on=T0.date(), actor="owner", now=T0)
+    with pytest.raises(ValueError, match="future"):
+        intake.certify_business_purpose(session, loan, certified_by="Pat Example", method="e_sign",
+                                        signed_on=T0.date() + timedelta(days=2), actor="owner", now=T0)
+    certify(session, registry, loan)
     assert intake.missing_facts(session, loan) == []
     intake.complete(session, loan, actor="owner")
     session.commit()
@@ -113,7 +121,9 @@ def test_missing_facts_explain_what_each_loan_type_needs(session, registry, comp
     missing = intake.missing_facts(session, loan)
     assert "Shell LLC: EIN" in missing and "Shell LLC: no guarantor named" in missing
     assert "9 Home Rd: monthly rent" in missing
-    assert "9 Home Rd: investor and commercial loans cannot be on the borrower's home" in missing
+    assert "9 Home Rd: investor and commercial loans cannot be on a home the borrower lives in " \
+           "(a second home is personal use)" in missing
+    assert "business-purpose certification: not signed" in missing
     with pytest.raises(ValueError, match="missing"):
         intake.complete(session, loan, actor="owner")
     with pytest.raises(ValueError):  # a consumer loan type on an investor file

@@ -73,3 +73,22 @@ def signed_in(client, owner):
     from .test_admin_screens import login
     login(client, owner)
     return client
+
+
+def license_consumer(session, registry, company, state="TX"):
+    """Record the company and originator licences consumer lending needs (tests of the gate itself skip this)."""
+    from datetime import date
+    cp = registry.get("compliance")
+    for kind, holder in (("company", "Trusted Mortgage Advisors of Texas"), ("originator", "Test Originator")):
+        cp.record_licence(session, company.id, state=state, kind=kind, holder=holder, number="TEST-1",
+                          effective_on=date(2026, 1, 1), expires_on=None, source="Test record, not a real licence",
+                          actor="test")
+    session.flush()
+
+
+def certify(session, registry, loan, name=None):
+    """Record the borrower's business-purpose certification on an investor or commercial file."""
+    intake = registry.get("intake")
+    signer = name or next(p.full_name for p in intake.parties(session, loan) if p.role == "borrower")
+    intake.certify_business_purpose(session, loan, certified_by=signer, method="e_sign",
+                                    signed_on=loan.created_at.date(), actor="test", now=loan.created_at)

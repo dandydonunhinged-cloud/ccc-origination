@@ -244,6 +244,11 @@ class AccessPod(Pod):
             state, segment = str(m.get("state", "")).upper(), m.get("segment")
             if len(state) != 2 or not state.isalpha() or segment not in SEGMENTS:
                 raise ValueError(f"not a valid market: {m}")
+            if segment == "consumer" and self.registry is not None:
+                gap = self.registry.get("compliance").consumer_licence_gap(session, user.company_id, state)
+                if gap:
+                    raise ValueError(f"consumer loans in {state} cannot be switched on: {gap}. "
+                                     "Record the licences under Compliance first.")
             if {"state": state, "segment": segment} not in clean:
                 clean.append({"state": state, "segment": segment})
         set_setting(session, user.company_id, "enabled_markets", clean, actor=user.email)

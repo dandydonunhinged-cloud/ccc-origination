@@ -12,7 +12,7 @@ from tmap.pods.access.pod import (Credential, SignInAttempt, SignInError, StaffS
                                   totp_code, totp_step, verify_password)
 from tmap.pods.crm.pod import Lead
 
-from .conftest import T0
+from .conftest import T0, license_consumer
 
 PW = "correct horse battery"
 LEAD = dict(full_name="Pat Example", email="pat@example.com", state="TX", segment="investor",
@@ -199,13 +199,17 @@ def test_owner_signs_in_works_a_lead_and_closes_its_task(client, session, access
             ("user", "second_factor_on", owner.email), ("user", "create", "system")} <= actions
 
 
-def test_owner_switches_on_a_market_and_new_leads_follow_it(client, session, access, owner):
+def test_owner_switches_on_a_market_and_new_leads_follow_it(client, session, access, owner, company):
     headers = sign_in_fully(client, session, access, owner)
     assert client.get("/api/admin/markets").json()["markets"] == [
         {"state": "TX", "segment": "investor"}, {"state": "TX", "segment": "commercial"}]
     assert client.put("/api/admin/markets", json={"markets": [{"state": "Texas", "segment": "consumer"}]},
                       headers=headers).status_code == 422
     new = [{"state": "TX", "segment": "investor"}, {"state": "tx", "segment": "consumer"}]
+    refused = client.put("/api/admin/markets", json={"markets": new}, headers=headers)
+    assert refused.status_code in (400, 422) and "licence" in refused.text  # not licensed yet
+    license_consumer(session, access.registry, company)
+    session.commit()
     assert client.put("/api/admin/markets", json={"markets": new}, headers=headers).json()["markets"][1] == {
         "state": "TX", "segment": "consumer"}
     client.post("/api/leads", json={**LEAD, "segment": "consumer"})

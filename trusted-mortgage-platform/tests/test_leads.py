@@ -10,7 +10,7 @@ from tmap.kernel.models import AuditLog, Event, Task, set_setting
 from tmap.pods.capture.pod import LeadIn, LeadSubmission, normalize_phone
 from tmap.pods.crm.pod import Contact, Lead, route_lead, score_lead
 
-from .conftest import T0
+from .conftest import T0, license_consumer
 
 GOOD = dict(full_name="  Pat   Example ", email="Pat@Example.com", phone="(214) 555-0100", state="tx",
             segment="investor", purpose="fix-flip", credit_range="700-739",
@@ -92,7 +92,12 @@ def test_switching_on_a_market_changes_routing_and_is_audited(session, registry,
     set_setting(session, company.id, "enabled_markets", [{"state": "TX", "segment": "consumer"}], actor="owner")
     session.commit()
     capture(session, registry, company, segment="consumer")
-    assert session.scalars(select(Lead)).one().route == "pipeline"
+    # Switched on but not licensed: still referred out. The licence, not the switch, opens consumer lending.
+    assert session.scalars(select(Lead)).one().route == "refer_out"
+    license_consumer(session, registry, company)
+    session.commit()
+    capture(session, registry, company, segment="consumer", email="second@example.com")
+    assert session.scalars(select(Lead).order_by(Lead.id.desc())).first().route == "pipeline"
     log = session.scalars(select(AuditLog).where(AuditLog.entity == "setting")).one()
     assert (log.actor, log.before, log.after) == ("owner", None, [{"state": "TX", "segment": "consumer"}])
 

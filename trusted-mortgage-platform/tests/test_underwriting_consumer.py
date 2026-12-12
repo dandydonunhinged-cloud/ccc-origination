@@ -8,7 +8,7 @@ from tmap.kernel.models import set_setting
 from tmap.pods.underwriting import consumer_rules as R
 from tmap.pods.underwriting.consumer_playbooks import PLAYBOOKS, TEXT
 
-from .conftest import T0
+from .conftest import T0, license_consumer
 from .test_pricing import SRC
 
 CONSUMER_RULES = {"min_fico": 620, "max_ltv": 97, "loan_min": 50_000, "loan_max": 2_000_000,
@@ -113,6 +113,7 @@ def consumer_file(session, registry, company, *, loan_type="conventional", amoun
                   employment="w2", occupancy="primary", fico=740, lender=True):
     if lender:
         consumer_lender(session, registry, company, product=loan_type)
+    license_consumer(session, registry, company)
     intake = registry.get("intake")
     loan = intake.start(session, company.id, section="consumer", actor="owner",
                         borrower={"full_name": "Sam Buyer", "email": "sam@example.com", "phone": "2145550101",

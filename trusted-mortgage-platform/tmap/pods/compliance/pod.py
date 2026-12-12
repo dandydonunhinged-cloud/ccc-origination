@@ -1,5 +1,10 @@
 """Compliance gate: may we contact this person, and may we take this loan here.
 
+Consumer (residential, personal-use) loans need a licence: the company's and the loan
+originator's, both active, for the property's state. Business-purpose loans (investor and
+commercial) do not, and may be taken now. The licence register below is the only thing that
+opens consumer lending; switching a market on is not enough.
+
 The contact-hour figures below are starting values and are NOT legal advice.
 They are held as data so counsel can correct them without a code change, and
 the weekly review keeps asking until someone records that counsel reviewed them.
@@ -7,14 +12,14 @@ the weekly review keeps asking until someone records that counsel reviewed them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint, func, or_, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
-from tmap.kernel.models import DEFAULT_MARKETS, Company, audit, get_setting, set_setting
+from tmap.kernel.models import DEFAULT_MARKETS, Company, Task, audit, get_setting, set_setting
 from tmap.kernel.pod import Check, CheckResult, Pod
 
 # Hours (local to the recipient) in which a text may be sent: weekday -> (from, to), Monday = 0.
@@ -63,6 +68,29 @@ class Wording(Base):
     text: Mapped[str] = mapped_column(String(4000))
     approved_by: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+LICENCE_KINDS = {"company": "Company licence (Texas: SML residential mortgage company licence)",
+                 "originator": "Loan originator licence (NMLS RMLO) of the person taking applications"}
+EXPIRY_WARNING_DAYS = 60
+
+
+class Licence(Base):
+    """A licence the company or its originator holds. The number is stored, never shown publicly."""
+    __tablename__ = "compliance_licences"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    state: Mapped[str] = mapped_column(String(2))
+    kind: Mapped[str] = mapped_column(String(12))          # company | originator
+    holder: Mapped[str] = mapped_column(String(200))
+    number: Mapped[str] = mapped_column(String(40))
+    effective_on: Mapped[date] = mapped_column()
+    expires_on: Mapped[date | None] = mapped_column()
+    source: Mapped[str] = mapped_column(String(300))       # where it was checked, e.g. NMLS Consumer Access
+    recorded_by: Mapped[str] = mapped_column(String(320))
+    recorded_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    revoked_reason: Mapped[str | None] = mapped_column(String(300))
 
 
 class CompliancePod(Pod):
@@ -138,17 +166,115 @@ class CompliancePod(Pod):
         self.suppress(session, event.company_id, p.get("addresses") or [], reason=p.get("reason", "opt_out"),
                       source="outreach", contact_id=p.get("contact_id"), now=event.created_at)
 
+    # -- licences ---------------------------------------------------------
+    def record_licence(self, session: Session, company_id: int, *, state: str, kind: str, holder: str, number: str,
+                       effective_on: date, expires_on: date | None, source: str, actor: str,
+                       now: datetime | None = None) -> Licence:
+        state = (state or "").strip().upper()
+        if len(state) != 2 or not state.isalpha():
+            raise ValueError("the state is two letters")
+        if kind not in LICENCE_KINDS:
+            raise ValueError("the licence is the company's or the loan originator's")
+        if not holder.strip() or not number.strip():
+            raise ValueError("name the holder and the licence number")
+        if expires_on is not None and expires_on <= effective_on:
+            raise ValueError("the licence must expire after it takes effect")
+        if len(source.strip()) < 10:
+            raise ValueError("say where the licence was checked (for example NMLS Consumer Access, and the date)")
+        now = now or utcnow()
+        row = Licence(company_id=company_id, state=state, kind=kind, holder=holder.strip()[:200],
+                      number=number.strip()[:40], effective_on=effective_on, expires_on=expires_on,
+                      source=source.strip()[:300], recorded_by=actor[:320], recorded_at=now)
+        session.add(row)
+        session.flush()
+        audit(session, company_id=company_id, actor=actor, entity="licence", entity_id=row.id, action="record",
+              after={"state": state, "kind": kind, "effective_on": effective_on.isoformat(),
+                     "expires_on": expires_on.isoformat() if expires_on else None})
+        return row
+
+    def revoke_licence(self, session: Session, row: Licence, *, reason: str, actor: str,
+                       now: datetime | None = None) -> Licence:
+        if row.revoked_at is not None:
+            raise ValueError("the licence is already withdrawn")
+        if len(reason.strip()) < 5:
+            raise ValueError("say why the licence no longer counts")
+        row.revoked_at, row.revoked_reason = now or utcnow(), reason.strip()[:300]
+        audit(session, company_id=row.company_id, actor=actor, entity="licence", entity_id=row.id, action="revoke",
+              after={"reason": row.revoked_reason})
+        self._close_unlicensed_markets(session, row.company_id, (now or utcnow()).date())
+        return row
+
+    def licences(self, session: Session, company_id: int) -> list[Licence]:
+        return session.scalars(select(Licence).where(Licence.company_id == company_id)
+                               .order_by(Licence.state, Licence.kind, Licence.effective_on.desc())).all()
+
+    def _active(self, session: Session, company_id: int, state: str, kind: str, on: date) -> Licence | None:
+        return session.scalars(select(Licence).where(
+            Licence.company_id == company_id, Licence.state == state, Licence.kind == kind,
+            Licence.revoked_at.is_(None), Licence.effective_on <= on,
+            or_(Licence.expires_on.is_(None), Licence.expires_on > on))
+            .order_by(Licence.effective_on.desc())).first()
+
+    def consumer_licence_gap(self, session: Session, company_id: int, state: str | None,
+                             on: date | None = None) -> str:
+        """Why consumer loans may not be taken in this state on this day; empty when they may."""
+        on = on or utcnow().date()
+        state = (state or "").upper()
+        if not state:
+            return "the property's state is not known"
+        missing = [LICENCE_KINDS[k].split(" (")[0].lower() for k in ("company", "originator")
+                   if self._active(session, company_id, state, k, on) is None]
+        return f"no active {' or '.join(missing)} on file for {state}" if missing else ""
+
+    def require_consumer_licence(self, session: Session, loan, on: date | None = None) -> None:
+        """Raises unless every property on a consumer file is in a state where we are licensed."""
+        if loan.section != "consumer":
+            return
+        states = {p.state for p in self.registry.get("intake").properties(session, loan)} or {None}
+        gaps = [g for g in (self.consumer_licence_gap(session, loan.company_id, s, on) for s in sorted(states, key=str))
+                if g]
+        if gaps:
+            raise ValueError("consumer loans need a licence: " + "; ".join(gaps)
+                             + ". Business-purpose (investor and commercial) loans can go ahead.")
+
+    def open_markets(self, session: Session, company_id: int, on: date | None = None) -> list[dict]:
+        """The markets switched on, less any consumer market we are not licensed for today."""
+        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        return [m for m in markets if m["segment"] != "consumer"
+                or not self.consumer_licence_gap(session, company_id, m["state"], on)]
+
+    def _unlicensed_markets(self, session: Session, company_id: int, on: date) -> list[dict]:
+        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        return [m for m in markets if m["segment"] == "consumer"
+                and self.consumer_licence_gap(session, company_id, m["state"], on)]
+
+    def _close_unlicensed_markets(self, session: Session, company_id: int, on: date) -> list[dict]:
+        bad = self._unlicensed_markets(session, company_id, on)
+        if bad:
+            markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+            set_setting(session, company_id, "enabled_markets", [m for m in markets if m not in bad],
+                        actor="compliance")
+            session.add(Task(company_id=company_id, pod=self.name, kind="consumer_market_closed",
+                             title="Consumer lending was switched off in " + ", ".join(m["state"] for m in bad)
+                                   + ": no active licence on file. Record the licence to switch it back on.",
+                             due_at=utcnow()))
+            self._hold_misrouted(session)
+        return bad
+
+    def _expiring(self, session: Session, today: date) -> list[Licence]:
+        return session.scalars(select(Licence).where(
+            Licence.revoked_at.is_(None), Licence.expires_on.is_not(None),
+            Licence.expires_on > today, Licence.expires_on <= today + timedelta(days=EXPIRY_WARNING_DAYS))).all()
+
     # -- may we take this loan here ---------------------------------------
     def may_take(self, session: Session, company_id: int, state: str | None, segment: str) -> bool:
-        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
-        return {"state": state, "segment": segment} in markets
+        return {"state": state, "segment": segment} in self.open_markets(session, company_id)
 
     def _misrouted(self, session: Session, early_only: bool):
         crm = self.registry.get("crm")
         out = []
         for company_id in session.scalars(select(Company.id)):
-            markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
-            out += crm.leads_outside_markets(session, company_id, markets, early_only)
+            out += crm.leads_outside_markets(session, company_id, self.open_markets(session, company_id), early_only)
         return out
 
     def _hold_misrouted(self, session: Session, now=None) -> int:
@@ -203,13 +329,43 @@ class CompliancePod(Pod):
             n = len(self._misrouted(session, early_only=False))
             return CheckResult(n == 0, f"{n} pipeline lead(s) are in a market that is switched off")
 
+        def unlicensed(session, now):
+            n = sum(len(self._unlicensed_markets(session, c, now.date())) for c in session.scalars(select(Company.id)))
+            return CheckResult(n == 0, f"{n} consumer market(s) switched on without an active licence")
+
+        def close_unlicensed(session, now):
+            for company_id in session.scalars(select(Company.id)):
+                self._close_unlicensed_markets(session, company_id, now.date())
+
+        def expiring(session, now):
+            rows = [r for r in self._expiring(session, now.date()) if not self._renewal_task(session, r)]
+            return CheckResult(not rows, f"{len(rows)} licence(s) expire within {EXPIRY_WARNING_DAYS} days "
+                                         "with no renewal task")
+
+        def renewal_tasks(session, now):
+            for r in self._expiring(session, now.date()):
+                if not self._renewal_task(session, r):
+                    session.add(Task(company_id=r.company_id, pod=self.name, kind="licence_renewal",
+                                     title=f"Renew the {r.state} {r.kind} licence for {r.holder}: it expires "
+                                           f"{r.expires_on.isoformat()}", entity="licence", entity_id=str(r.id),
+                                     due_at=datetime.combine(r.expires_on - timedelta(days=30), datetime.min.time(),
+                                                             tzinfo=now.tzinfo)))
+
         return [
+            Check("consumer_market_unlicensed", unlicensed, remedy=close_unlicensed,
+                  description="Consumer lending is switched on only where both licences are active"),
+            Check("licence_expiring", expiring, remedy=renewal_tasks,
+                  description=f"Every licence expiring within {EXPIRY_WARNING_DAYS} days has a renewal task"),
             Check("queued_to_suppressed", queued, remedy=cancel,
                   description="Nothing is queued for a suppressed contact"),
             Check("sent_to_suppressed", sent, description="Nothing was sent after an opt-out"),
             Check("pipeline_leads_in_closed_market", misrouted, remedy=self._hold_misrouted,
                   description="Every pipeline lead is in a market that is switched on"),
         ]
+
+    def _renewal_task(self, session: Session, row: Licence) -> bool:
+        return session.scalar(select(func.count()).select_from(Task).where(
+            Task.kind == "licence_renewal", Task.entity_id == str(row.id))) > 0
 
     # -- weekly review -----------------------------------------------------
     def optimize(self, session: Session, now: datetime) -> list[dict]:

@@ -27,7 +27,7 @@ from tmap.kernel.db import utcnow
 from tmap.pods.access.routes import COOKIE
 from tmap.pods.access.screens import (MAX_BODY, Ctx, Raw, _first, back_link, button_form, e, redirect, shell,
                                       stamp, table, to_id)
-from tmap.pods.intake.pod import FINISHED, MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, Property, cents, deal_totals
+from tmap.pods.intake.pod import BP_DRAFT_WORDING, BP_METHODS, FINISHED, MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, Property, cents, deal_totals
 
 class Missing(Exception):
     """The named row does not exist on this file."""
@@ -36,7 +36,8 @@ class Missing(Exception):
 MESSAGES = {
     "party_edit": "Party updated.", "party_removed": "Party removed.", "property_removed": "Property removed.",
     "party": "Party added.", "property": "Property added.", "request": "Loan request saved.",
-    "complete": "The file is marked complete.", "ended_withdrawn": "The file is closed as withdrawn.",
+    "complete": "The file is marked complete.",
+    "certified": "The business-purpose certification is recorded.", "ended_withdrawn": "The file is closed as withdrawn.",
     "ended_incomplete": "The file is closed as incomplete.",
     "ended_denied": "The file is closed as denied. The adverse action notice is due within 30 days of the "
                     "decision, and a task has been opened for it.", "reopen": "The file is open for changes again.",
@@ -435,6 +436,13 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         body += "<h2>Still missing</h2>" + (
             "<ul>" + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul>" if missing
             else "<p>Nothing is missing.</p>")
+        if loan.section != "consumer":
+            body += "<h2>Business purpose</h2>" + (
+                f"<p>Certified by {e(loan.bp_certified_by)} ({e(BP_METHODS.get(loan.bp_method, loan.bp_method))}) "
+                f"on {e(loan.bp_signed_on.isoformat())}, wording version {e(loan.bp_wording_version)}.</p>"
+                if loan.bp_certified_by else
+                '<p class="hint">Not yet certified. The borrower must sign that the loan is for business or '
+                "investment use and that no one in their family lives in the property.</p>")
         if loan.status in FINISHED:
             label = {"funded": "funded"}.get(loan.status, f"ended as {loan.status}")
             when = stamp(loan.ended_at) if loan.ended_at else ""
@@ -448,6 +456,8 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
                 body += "".join(button_form(ctx, f"/admin/loans/{loan.id}/property/{p.id}/remove",
                                             f"Remove property: {p.address or p.id}") for p in props)
                 body += party_form(ctx, loan) + property_form(ctx, loan) + request_form(ctx, loan)
+                if loan.section != "consumer":
+                    body += certification_form(ctx, loan, parties)
                 body += button_form(ctx, f"/admin/loans/{loan.id}/complete", "Mark complete")
             else:
                 body += f'<p class="hint">This file is {e(loan.status)}. Reopen it to change it.</p>'
@@ -526,6 +536,32 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
             intake.set_request(ctx.s, loan, actor=ctx.user.email, **parse_request(form, loan.section))
         return change(ctx, request, form, "request", action)
     post_route("/loans/{loan_id}/request", "leads.write", set_request)
+
+    def certification_form(ctx: Ctx, loan: LoanFile, parties) -> str:
+        wording = registry.get("compliance").wording(ctx.s, loan.company_id, "business_purpose_certification")
+        text = wording.text if wording else BP_DRAFT_WORDING
+        signers = [p.full_name for p in parties if p.role in ("borrower", "co_borrower", "guarantor")]
+        names = "".join(f'<option value="{e(n)}">{e(n)}</option>' for n in signers)
+        methods = "".join(f'<option value="{k}">{e(v)}</option>' for k, v in BP_METHODS.items())
+        return (f'<h3>Record the business-purpose certification</h3><blockquote>{e(text)}</blockquote>'
+                + ("" if wording else '<p class="hint">Draft wording: publish approved wording under Compliance.</p>')
+                + f'<form class="box" method="post" action="/admin/loans/{loan.id}/business-purpose">{ctx.csrf()}'
+                f'<label>Signed by<select name="certified_by" required>{names}</select></label>'
+                f'<label>How<select name="method" required>{methods}</select></label>'
+                f'<label>Signed on<input type="date" name="signed_on" required></label>'
+                "<button>Record certification</button></form>")
+
+    def certify(ctx: Ctx, request: Request, form: dict):
+        def action(loan):
+            raw = (form.get("signed_on") or "").strip()
+            try:
+                signed = date.fromisoformat(raw)
+            except ValueError:
+                raise ValueError("Signed on must be a date.") from None
+            intake.certify_business_purpose(ctx.s, loan, certified_by=form.get("certified_by") or "",
+                                            method=form.get("method") or "", signed_on=signed, actor=ctx.user.email)
+        return change(ctx, request, form, "certified", action)
+    post_route("/loans/{loan_id}/business-purpose", "leads.write", certify)
 
     def complete(ctx: Ctx, request: Request, form: dict):
         return change(ctx, request, form, "complete", lambda loan: intake.complete(ctx.s, loan, actor=ctx.user.email))

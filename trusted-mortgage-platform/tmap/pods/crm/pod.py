@@ -8,7 +8,7 @@ from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, UniqueConstra
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from tmap.kernel.db import Base, UTCDateTime, utcnow
-from tmap.kernel.models import audit, DEFAULT_MARKETS, get_setting, Task
+from tmap.kernel.models import audit, Task
 from tmap.kernel.pod import Check, CheckResult, Pod
 
 FIRST_CONTACT_WITHIN = timedelta(minutes=15)
@@ -130,7 +130,7 @@ class CrmPod(Pod):
                                                 Lead.submission_id == p["submission_id"])):
             return  # already handled; delivery was repeated
         contact = self._upsert_contact(session, company_id, p, event.created_at)
-        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        markets = self.registry.get("compliance").open_markets(session, company_id)
         route, reason = route_lead(markets, p.get("state"), p["segment"])
         score, detail = score_lead(p)
         lead = Lead(company_id=company_id, contact_id=contact.id, submission_id=p["submission_id"],
@@ -156,7 +156,7 @@ class CrmPod(Pod):
         contact = self._upsert_contact(session, company_id, {"email": p["email"], "phone": p.get("phone"),
                                                              "full_name": p["full_name"], "state": p.get("state")},
                                        event.created_at)
-        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        markets = self.registry.get("compliance").open_markets(session, company_id)
         route, reason = route_lead(markets, p.get("state"), p["segment"])
         score, detail = score_lead({"segment": p["segment"], "purpose": p.get("purpose"), "phone": p.get("phone"),
                                     "state": p.get("state")})
@@ -191,7 +191,7 @@ class CrmPod(Pod):
                 contact = self._upsert_contact(session, company_id, {"email": p["email"], "phone": p.get("phone"),
                                                                      "full_name": p["full_name"],
                                                                      "state": p.get("state")}, event.created_at)
-        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        markets = self.registry.get("compliance").open_markets(session, company_id)
         state = p.get("state") or contact.state
         route, reason = route_lead(markets, state, p["segment"])
         lead = Lead(company_id=company_id, contact_id=contact.id, origin_key=key, segment=p["segment"],

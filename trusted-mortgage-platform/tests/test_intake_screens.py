@@ -197,6 +197,13 @@ def test_complete_and_reopen_a_finished_file(signed_in, loan, session):
                 requested_amount="500000").status_code == 303
     assert post(signed_in, f"{base}/property", address="1 Main St", state="TX", property_type="sfr",
                 occupancy="investment", as_is_value="400000", purchase_price="390000").status_code == 303
+    assert post(signed_in, f"{base}/complete").status_code == 400  # not yet certified for business purpose
+    assert post(signed_in, f"{base}/business-purpose", certified_by="Nobody", method="e_sign",
+                signed_on="2026-12-07").status_code == 400
+    borrower = session.scalars(select(Party).where(Party.loan_file_id == loan.id, Party.role == "borrower")).first()
+    assert post(signed_in, f"{base}/business-purpose", certified_by=borrower.full_name, method="e_sign",
+                signed_on="2026-12-07").headers["location"].endswith("msg=certified")
+    assert "wording version 0" in signed_in.get(base).text
     r = post(signed_in, f"{base}/complete")
     assert r.status_code == 303 and r.headers["location"] == f"{base}?msg=complete"
     page = signed_in.get(f"{base}")

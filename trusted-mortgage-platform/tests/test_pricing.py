@@ -9,7 +9,7 @@ from tmap.kernel.models import Event
 from tmap.pods.pricing import calc
 from tmap.pods.pricing.pod import PricingResult, outcome_of, reference_deal_answers
 
-from .conftest import T0
+from .conftest import T0, certify
 
 SRC = "https://lender.example/guidelines.pdf"
 SHEET = {"base_rate": "10.5", "term_months": 12, "interest_only": True, "points": "2",
@@ -69,6 +69,7 @@ def reference_file(session, registry, company, fico=720):
                         after_repair_value=205_000, **common)
     intake.set_request(session, loan, purpose="purchase", loan_type="blanket", requested_amount=400_000,
                        actor="owner")
+    certify(session, registry, loan)
     return loan
 
 

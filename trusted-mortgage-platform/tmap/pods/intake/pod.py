@@ -29,6 +29,19 @@ SECTIONS = ("investor", "commercial", "consumer")
 OUTCOMES = {"withdrawn": "The borrower withdrew", "denied": "The credit was denied",
             "incomplete": "Closed because the file was incomplete"}
 FINISHED = ("funded", *OUTCOMES)
+BP_METHODS = {"signed_form": "Signed paper or PDF form", "e_sign": "Electronic signature",
+              "portal": "Confirmed in the borrower portal"}
+# Shown to the borrower when no approved wording has been published under Compliance.
+BP_DRAFT_WORDING = ("I certify that this loan is for business or investment purposes and not for personal, family "
+                    "or household use; that neither I nor any member of my family lives or will live in the "
+                    "property; and that I understand the lender relies on this statement.")
+
+
+def _street(text) -> str:
+    """'123 Main St., Apt 4, Dallas' and '123 main st' compare equal: first line, letters and digits only."""
+    if isinstance(text, dict):
+        text = text.get("line1") or text.get("street") or text.get("address") or ""
+    return re.sub(r"[^a-z0-9]", "", str(text or "").split(",")[0].lower())
 PURPOSES = ("purchase", "refinance", "cash_out", "construction")
 LOAN_TYPES = {  # loan type -> section
     "dscr": "investor", "fix_flip": "investor", "bridge": "investor", "blanket": "investor",
@@ -85,6 +98,12 @@ class LoanFile(Base):
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     end_reason: Mapped[str | None] = mapped_column(String(500))
+    # Business-purpose certification: what keeps an investor or commercial loan outside consumer lending rules.
+    bp_certified_by: Mapped[str | None] = mapped_column(String(200))
+    bp_method: Mapped[str | None] = mapped_column(String(20))
+    bp_signed_on: Mapped[date | None] = mapped_column()
+    bp_wording_version: Mapped[int | None] = mapped_column(Integer)
+    bp_recorded_by: Mapped[str | None] = mapped_column(String(320))
     # Consumer files: when the six facts that make an application under 12 CFR 1026.2(a)(3)(ii) were first
     # all on file. The Loan Estimate clock starts here, whether or not the file is complete.
     trid_application_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
@@ -509,16 +528,55 @@ class IntakePod(Pod):
                 col = f"{fact}_cents" if fact in _MONEY_FIELDS else fact
                 if getattr(prop, col) in (None, ""):
                     out.append(f"{label}: {fact.replace('_', ' ')}")
-            if loan.section != "consumer" and prop.occupancy == "primary":
-                out.append(f"{label}: investor and commercial loans cannot be on the borrower's home")
+            if loan.section != "consumer" and prop.occupancy in ("primary", "second_home"):
+                out.append(f"{label}: investor and commercial loans cannot be on a home the borrower lives in "
+                           "(a second home is personal use)")
+            if loan.section != "consumer" and _street(prop.address) and any(
+                    _street(p.address) == _street(prop.address) for p in borrowers + [
+                        g for g in parties if g.role == "guarantor"]):
+                out.append(f"{label}: a borrower or guarantor gives this as their home address; "
+                           "it cannot secure a business-purpose loan")
             if loan.purpose == "purchase" and not prop.owned and prop.purchase_price_cents is None:
                 out.append(f"{label}: purchase price")
+        if loan.section != "consumer" and not loan.bp_certified_by:
+            out.append("business-purpose certification: not signed")
         return out
+
+    def certify_business_purpose(self, session: Session, loan: LoanFile, *, certified_by: str, method: str,
+                                 signed_on: date, actor: str, now: datetime | None = None) -> LoanFile:
+        """Record that the borrower certified the loan is for business purposes. A signer must be a borrower,
+        guarantor or an entity's guarantor named on the file; the wording shown is the version published under
+        Compliance at the time (or the built-in draft, recorded as version 0)."""
+        if loan.section == "consumer":
+            raise ValueError("a consumer loan is not a business-purpose loan")
+        if loan.status in FINISHED:
+            raise ValueError(f"the file is {loan.status}")
+        if method not in BP_METHODS:
+            raise ValueError("choose how it was signed: signed form, electronic signature or the borrower portal")
+        now = now or utcnow()
+        if signed_on > now.date() or signed_on < loan.created_at.date() - timedelta(days=30):
+            raise ValueError("the signing date must be recent and not in the future")
+        signers = {p.full_name.strip().lower() for p in self.parties(session, loan)
+                   if p.role in ("borrower", "co_borrower", "guarantor")}
+        if certified_by.strip().lower() not in signers:
+            raise ValueError("the person signing must be a borrower or guarantor named on the file")
+        wording = self.registry.get("compliance").wording(session, loan.company_id, "business_purpose_certification") \
+            if self.registry else None
+        loan.bp_certified_by, loan.bp_method, loan.bp_signed_on = certified_by.strip()[:200], method, signed_on
+        loan.bp_wording_version, loan.bp_recorded_by = (wording.version if wording else 0), actor[:320]
+        self._touch(loan, now)
+        audit(session, company_id=loan.company_id, actor=actor, entity="loan_file", entity_id=loan.id,
+              action="business_purpose_certified",
+              after={"by": loan.bp_certified_by, "method": method, "signed_on": signed_on.isoformat(),
+                     "wording_version": loan.bp_wording_version})
+        return loan
 
     def complete(self, session: Session, loan: LoanFile, *, actor: str, now: datetime | None = None) -> LoanFile:
         missing = self.missing_facts(session, loan)
         if missing:
             raise ValueError("the application is missing: " + "; ".join(missing))
+        if self.registry is not None:
+            self.registry.get("compliance").require_consumer_licence(session, loan, (now or utcnow()).date())
         now = now or utcnow()
         self._touch(loan, now)
         loan.status, loan.step, loan.completed_at, loan.follow_up_at = "completed", "review", now, None

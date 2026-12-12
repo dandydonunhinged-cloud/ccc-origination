@@ -9,7 +9,7 @@ from tmap.kernel.models import Event, Task
 from tmap.pods.disclosures import calendar as C
 from tmap.pods.disclosures import rules as R
 
-from .conftest import T0
+from .conftest import T0, license_consumer
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +95,7 @@ def test_texas_fee_cap_leaves_out_excluded_fees():
 # -- the pod ---------------------------------------------------------------------------------------
 def consumer_application(session, registry, company, *, purpose="purchase", cash_out=None, when=T0):
     """A consumer file that becomes a TRID application at `when` (Mon Dec 7, 2026, 9am in Texas)."""
+    license_consumer(session, registry, company)
     intake = registry.get("intake")
     loan = intake.start(session, company.id, section="consumer", actor="owner", now=when,
                         borrower={"full_name": "Sam Buyer", "email": "sam@example.com", "phone": "2145550101"})

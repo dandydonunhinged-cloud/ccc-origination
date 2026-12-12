@@ -168,8 +168,8 @@ class OutreachPod(Pod):
     # -- enrolment ---------------------------------------------------------
     def on_lead_created(self, session: Session, event) -> None:
         p = event.payload
-        if p.get("route") != "pipeline":
-            return
+        if p.get("route") != "pipeline" or p.get("source") == "past_client":
+            return  # a past client is called by a person, not put through the new-lead sequence
         sequence = SEQUENCE_FOR_SEGMENT.get(p["segment"])
         if sequence is None or session.scalar(select(func.count()).select_from(Enrolment).where(
                 Enrolment.lead_id == p["lead_id"], Enrolment.sequence == sequence)):

@@ -37,6 +37,7 @@ Consumes:
 - `outreach.replied`
 - `partner.referral.submitted`
 - `borrower.message.sent`
+- `client.opportunity`
 
 ## Pod after
 

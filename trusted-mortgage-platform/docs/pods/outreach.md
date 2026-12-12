@@ -24,7 +24,6 @@ Email and text sequences to leads and prospects, with replies routed back to the
 
 - `compliance`
 - `crm`
-- `postclose`
 - `prospecting`
 
 Consumes:

@@ -205,3 +205,16 @@ def test_a_second_commitment_needs_the_first_cancelled(session, registry, compan
     with pytest.raises(ValueError, match="already expired"):
         fp.add_commitment(session, loan, investor_id=inv.id, number="C-3", kind="best_efforts", amount="1",
                           rate_pct="1", price_pct="101", expires_on=T0.date(), actor="owner", now=T0)
+
+
+def test_bad_numbers_are_refused_plainly(session, registry, company):
+    fp = registry.get("funding")
+    with pytest.raises(ValueError, match="price is not a number"):
+        fp.add_line(session, company.id, name="L", limit="100", advance_rate_pct="abc", rate_pct="7",
+                    dwell_limit_days=30, actor="owner")
+    with pytest.raises(ValueError, match="whole number of days"):
+        fp.add_line(session, company.id, name="L", limit="100", advance_rate_pct="98", rate_pct="7",
+                    dwell_limit_days="ten", actor="owner")
+    with pytest.raises(ValueError, match="interest rate is not a number"):
+        fp.add_line(session, company.id, name="L", limit="100", advance_rate_pct="98", rate_pct="NaN",
+                    dwell_limit_days=30, actor="owner")

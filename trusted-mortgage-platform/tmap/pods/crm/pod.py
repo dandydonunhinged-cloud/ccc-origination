@@ -48,11 +48,12 @@ class Contact(Base):
 
 class Lead(Base):
     __tablename__ = "crm_leads"
-    __table_args__ = (UniqueConstraint("company_id", "submission_id"),)
+    __table_args__ = (UniqueConstraint("company_id", "submission_id"), UniqueConstraint("company_id", "origin_key"))
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
     contact_id: Mapped[int] = mapped_column(ForeignKey("crm_contacts.id"))
     submission_id: Mapped[int | None] = mapped_column(Integer)
+    origin_key: Mapped[str | None] = mapped_column(String(80))   # e.g. "postclose:17", so a repeat makes nothing new
     segment: Mapped[str] = mapped_column(String(20))
     purpose: Mapped[str | None] = mapped_column(String(60))
     state: Mapped[str | None] = mapped_column(String(2))
@@ -94,7 +95,7 @@ class CrmPod(Pod):
     emits = frozenset({"lead.created", "lead.stage.changed"})
 
     def consumes(self):
-        return {"lead.captured": self.on_lead_captured}
+        return {"lead.captured": self.on_lead_captured, "client.opportunity": self.on_client_opportunity}
 
     def on_lead_captured(self, session: Session, event) -> None:
         p, company_id = event.payload, event.company_id
@@ -115,7 +116,41 @@ class CrmPod(Pod):
         self._ensure_task(session, lead, event.created_at)
         self.emit(session, "lead.created",
                   {"lead_id": lead.id, "contact_id": contact.id, "segment": lead.segment,
-                   "state": lead.state, "route": route, "score": score}, company_id)
+                   "state": lead.state, "route": route, "score": score, "source": lead.source}, company_id)
+
+    def on_client_opportunity(self, session: Session, event) -> None:
+        """A past client's loan reached a date that matters: a new lead for the same contact, with a call task.
+        Outreach does not enrol past clients in the new-lead sequence; a person calls."""
+        p, company_id = event.payload, event.company_id
+        key = f"postclose:{p['trigger_id']}"
+        if session.scalar(select(Lead.id).where(Lead.company_id == company_id, Lead.origin_key == key)):
+            return
+        contact = session.get(Contact, p["contact_id"]) if p.get("contact_id") else None
+        if contact is None:
+            if not p.get("email"):
+                found = self.find_contact(session, company_id, p["phone"]) if p.get("phone") else None
+                contact = session.get(Contact, found["id"]) if found else None
+                if contact is None:
+                    return
+            else:   # the borrower of a file opened by staff: becomes a contact, with no marketing consent
+                contact = self._upsert_contact(session, company_id, {"email": p["email"], "phone": p.get("phone"),
+                                                                     "full_name": p["full_name"],
+                                                                     "state": p.get("state")}, event.created_at)
+        markets = get_setting(session, company_id, "enabled_markets", DEFAULT_MARKETS)
+        state = p.get("state") or contact.state
+        route, reason = route_lead(markets, state, p["segment"])
+        lead = Lead(company_id=company_id, contact_id=contact.id, origin_key=key, segment=p["segment"],
+                    purpose="refinance", state=state, source="past_client", score=80,
+                    score_detail={"past_client": 80, "trigger": p["kind"]}, route=route, route_reason=reason,
+                    created_at=event.created_at, stage_changed_at=event.created_at)
+        session.add(lead)
+        session.flush()
+        session.add(Task(company_id=company_id, pod=self.name, kind="past_client",
+                         title=f"Call past client {contact.full_name}: {p['reason']}"[:300], entity="lead",
+                         entity_id=str(lead.id), due_at=event.created_at + timedelta(days=2)))
+        self.emit(session, "lead.created",
+                  {"lead_id": lead.id, "contact_id": contact.id, "segment": lead.segment, "state": lead.state,
+                   "route": route, "score": lead.score, "source": lead.source}, company_id)
 
     def _upsert_contact(self, session, company_id, p, at) -> Contact:
         contact = session.scalars(select(Contact).where(

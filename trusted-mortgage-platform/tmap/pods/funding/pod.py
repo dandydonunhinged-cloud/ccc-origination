@@ -14,7 +14,7 @@ match its commitment is held for a person, never accepted silently.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, select
@@ -31,8 +31,18 @@ EXPIRY_WARNING_DAYS = 5
 DAYS_IN_YEAR = 360                        # warehouse interest is quoted actual/360
 
 
+def number(value: Any, what: str = "the figure") -> Decimal:
+    try:
+        d = Decimal(str(value).strip().rstrip("%"))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{what} is not a number") from None
+    if not d.is_finite():
+        raise ValueError(f"{what} is not a number")
+    return d
+
+
 def pct(value: Any) -> Decimal:
-    d = Decimal(str(value).strip().rstrip("%"))
+    d = number(value, "the price")
     if not (Decimal("0") < d < Decimal("200")):
         raise ValueError("a price is a percentage of the loan amount, such as 101.25")
     return d
@@ -204,10 +214,17 @@ class FundingPod(Pod):
         adv = pct(advance_rate_pct)
         if adv > 100:
             raise ValueError("a warehouse bank advances at most 100% of the loan")
-        if not (1 <= int(dwell_limit_days) <= 365):
+        try:
+            dwell_limit_days = int(dwell_limit_days)
+        except (TypeError, ValueError):
+            raise ValueError("the dwell limit is a whole number of days") from None
+        rate = number(rate_pct, "the line's interest rate")
+        if not (Decimal(0) <= rate < Decimal(50)):
+            raise ValueError("the line's interest rate is between 0 and 50")
+        if not (1 <= dwell_limit_days <= 365):
             raise ValueError("the dwell limit is between 1 and 365 days")
         line = WarehouseLine(company_id=company_id, name=name.strip()[:120], limit_cents=cents(limit),
-                             advance_rate_pct=str(adv), rate_pct=str(Decimal(str(rate_pct))),
+                             advance_rate_pct=str(adv), rate_pct=str(rate),
                              dwell_limit_days=int(dwell_limit_days))
         if not line.limit_cents or line.limit_cents <= 0:
             raise ValueError("the line limit must be more than zero")
@@ -249,7 +266,7 @@ class FundingPod(Pod):
                 raise ValueError(f"commitment {c.number} is still open; cancel it first")
         c = Commitment(company_id=loan.company_id, loan_file_id=loan.id, investor_id=investor.id,
                        number=number.strip()[:60], kind=kind, amount_cents=cents(amount),
-                       rate_pct=str(Decimal(str(rate_pct))), price_pct=str(pct(price_pct)), expires_on=expires_on,
+                       rate_pct=str(number(rate_pct, "the rate")), price_pct=str(pct(price_pct)), expires_on=expires_on,
                        created_by=actor[:320], created_at=now)
         session.add(c)
         session.flush()
@@ -371,7 +388,7 @@ class FundingPod(Pod):
         if c is None:
             raise ValueError("there is no open commitment for this loan")
         upb_c, fees_c, int_c, proc_c = cents(upb), cents(fees) or 0, cents(interest) or 0, cents(proceeds)
-        price, rate = pct(price_pct), Decimal(str(rate_pct))
+        price, rate = pct(price_pct), number(rate_pct, "the rate")
         expected = self.expected_proceeds(c, upb_c, fees_c, int_c)
         diffs = []
         if upb_c != f.amount_cents:

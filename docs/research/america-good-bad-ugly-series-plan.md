@@ -151,8 +151,11 @@ civil rights victories and the party realignment after them; the end of the broa
 cable and social media; television fame as a path to office.
 Decided: Patreon only. It is not uploaded to PineDrama, TikTok, YouTube or Facebook, so it is the
 members' exclusive and sits outside any PineDrama exclusivity or first-release term. Format: the long
-horizontal cut, since nothing ties it to one-minute episodes. Public channels may carry short teasers
-that point to it; under TikTok's political ad ban those cannot be paid promotions.
+horizontal cut, since nothing ties it to one-minute episodes. Teasers run on TikTok, YouTube and
+Facebook. Posting them is unrestricted. Paying to boost them is where platform ad rules apply: TikTok's
+ban turns on whether an ad references an elected official, not on whether it is about an election, so
+cut a second version of each teaser built on the historical success alone for any paid boost. Meta and
+YouTube ad rules for teasers naming a sitting official: unverified, check before spending.
 
 ## Checks before scripting
 

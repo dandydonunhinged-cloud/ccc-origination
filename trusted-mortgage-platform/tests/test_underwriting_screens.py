@@ -189,13 +189,13 @@ def test_package_page_renders_without_actions(signed_in, loan):
     assert "Resolve" not in r.text and "Re-run" not in r.text
 
 
-def test_consumer_file_has_a_notice_and_no_actions(signed_in, session, registry, company):
+def test_incomplete_consumer_file_has_a_notice_and_no_actions(signed_in, session, registry, company):
     loan = registry.get("intake").start(session, company.id, section="consumer", actor="owner",
                                         borrower={"full_name": "Sam Home", "email": "sam@example.com"})
     session.commit()
     for path in (page_url(loan), page_url(loan) + "/package"):
         r = signed_in.get(path)
-        assert r.status_code == 200 and "not built yet" in r.text
+        assert r.status_code == 200 and "has not been completed yet" in r.text
         assert "<form" not in r.text.replace('<form method="post" action="/admin/sign-out">', "")
     assert post(signed_in, page_url(loan) + "/rerun").status_code == 200  # notice, nothing run
     assert registry.get("underwriting_investor").current_run(session, loan.id) is None

@@ -32,3 +32,15 @@ def decrypt(token: str) -> str:
 
 def new_key() -> str:
     return Fernet.generate_key().decode()
+
+
+def fingerprint(purpose: str, value: str) -> str:
+    """A keyed one-way hash: detects whether a value changed without storing it. Derived from the
+    current key, so after a key rotation stored fingerprints no longer match and must be re-taken."""
+    import hashlib
+    import hmac
+    key = os.environ.get("TMAP_SECRET_KEY")
+    if not key:
+        raise KeyMissing("TMAP_SECRET_KEY is not set")
+    sub = hmac.new(key.encode(), f"fingerprint:{purpose}".encode(), hashlib.sha256).digest()
+    return hmac.new(sub, value.encode(), hashlib.sha256).hexdigest()

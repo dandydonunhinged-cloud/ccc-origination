@@ -66,8 +66,6 @@ class SubmissionPod(Pod):
     emits = frozenset({"loan.submitted", "lender.condition.received", "loan.cleared_to_close"})
 
     def consumes(self):
-        # disclosure.clock.cleared is consumed once the disclosures pod exists. Until then consumer
-        # files cannot be submitted at all (see submit).
         return {"loan.package.ready": self.on_package_ready}
 
     def on_package_ready(self, session: Session, event) -> None:
@@ -216,7 +214,8 @@ class SubmissionPod(Pod):
         audit(session, company_id=sub.company_id, actor=actor, entity="loan_file", entity_id=sub.loan_file_id,
               action="clear_to_close", after={"submission_id": sub.id})
         self.emit(session, "loan.cleared_to_close", {"loan_file_id": sub.loan_file_id, "submission_id": sub.id,
-                                                     "lender_id": sub.lender_id, "terms": sub.approved_terms},
+                                                     "lender_id": sub.lender_id, "terms": sub.approved_terms,
+                                                     "at": (now or utcnow()).isoformat()},
                   sub.company_id)
         return sub
 

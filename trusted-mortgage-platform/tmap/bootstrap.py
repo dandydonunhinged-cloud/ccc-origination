@@ -20,6 +20,7 @@ from tmap.pods.underwriting.consumer import UnderwritingConsumerPod
 from tmap.pods.disclosures.pod import DisclosuresPod
 from tmap.pods.underwriting.pod import UnderwritingInvestorPod
 from tmap.pods.portal.pod import PortalPod
+from tmap.pods.closing.pod import ClosingPod
 from tmap.pods.submission.pod import SubmissionPod
 from tmap.pods.outreach.pod import OutreachPod
 from tmap.pods.prospecting.pod import ProspectingPod
@@ -32,7 +33,8 @@ def build_registry() -> Registry:
     registry = Registry()
     for pod in (KernelPod(), AccessPod(), CapturePod(), CrmPod(), CompliancePod(), OutreachPod(),
                 ProspectingPod(), SitePod(), LendersPod(), IntakePod(), PricingPod(), DocumentsPod(),
-                UnderwritingInvestorPod(), UnderwritingConsumerPod(), DisclosuresPod(), PortalPod(), SubmissionPod()):
+                UnderwritingInvestorPod(), UnderwritingConsumerPod(), DisclosuresPod(), PortalPod(), SubmissionPod(),
+                ClosingPod()):
         registry.register(pod)
     problems = registry.validate()
     if problems:

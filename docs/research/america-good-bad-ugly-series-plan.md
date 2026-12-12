@@ -141,6 +141,17 @@ general audits, the accident commission reports. Research in hand: section 7 of 
   press covered them, with his own words kept to a phrase or two.
 - **The amendments.** One amendment per arc: what it fixed, what it broke, what it no longer fits.
 
+## Separate series idea: how America's successes led to Trump (Don, 12 Dec)
+
+Its own series, not a season of this one. Each arc takes one success and follows what it set loose.
+Every link is an argument scholars dispute, so each is shown as argued, with the case against it.
+Candidate arcs, all unverified: winning the Cold War and losing the common enemy; open trade and the
+factory towns it emptied; the 1970s primary reforms that took nominations from party leaders; the
+civil rights victories and the party realignment after them; the end of the broadcast fairness rule,
+cable and social media; television fame as a path to office.
+Platform: a living sitting official, so highest risk on PineDrama and no paid promotion on TikTok.
+Plan it for the existing channels and Patreon first.
+
 ## Checks before scripting
 
 - Verify every date, name and figure above against a primary source.

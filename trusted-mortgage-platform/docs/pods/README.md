@@ -25,7 +25,7 @@ The system is built as pods. Each has its own plan, linked below, generated from
 | 2027-02-13 | [Documents](documents.md) | shared | partial |
 | 2027-02-27 | [Underwriting: investor and commercial](underwriting_investor.md) | investor-commercial | partial |
 | 2027-03-06 | [Borrower portal and messages](portal.md) | shared | partial |
-| 2027-03-13 | [Lender submission](submission.md) | shared | planned |
+| 2027-03-13 | [Lender submission](submission.md) | shared | partial |
 | 2027-03-20 | [Underwriting: consumer residential](underwriting_consumer.md) | consumer | planned |
 | 2027-04-03 | [Consumer disclosures and reporting](disclosures.md) | consumer | planned |
 | 2027-04-10 | [Closing](closing.md) | shared | planned |

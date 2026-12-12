@@ -105,10 +105,17 @@ class UnderwritingInvestorPod(Pod):
                        "underwriting.condition.cleared", "loan.package.ready"})
 
     def consumes(self):
-        # lender.condition.received is consumed once the submission pod exists; until then
-        # record_lender_condition is called directly.
         return {"loan.priced": self.on_change, "document.fact.verified": self.on_document,
-                "document.checklist.complete": self.on_change}
+                "document.checklist.complete": self.on_change,
+                "lender.condition.received": self.on_lender_condition}
+
+    def on_lender_condition(self, session: Session, event) -> None:
+        from tmap.pods.intake.pod import LoanFile
+        p = event.payload
+        loan = session.get(LoanFile, p["loan_file_id"])
+        if loan is not None:
+            self.record_lender_condition(session, loan, code=p["code"], text=p["text"], actor=p.get("actor", "lender"),
+                                         lender_id=p.get("lender_id"))
 
     # -- triggers ----------------------------------------------------------------------------
     def _loan(self, session: Session, loan_id: int):
@@ -354,10 +361,13 @@ class UnderwritingInvestorPod(Pod):
             elif c.status == "withdrawn":
                 c.status, c.closed_at, c.closed_by = "open", None, None
             c.reason, c.lender_id = why[:500], lender_id
-            if c.status == "open" and pb.satisfied_by:
+            if pb.satisfied_by:
                 met = (set(pb.satisfied_by) <= accepted) if pb.all_of else bool(set(pb.satisfied_by) & accepted)
-                if met:
+                if c.status == "open" and met:
                     self._close(session, c, "satisfied", "documents", now, "the documents are accepted")
+                elif c.status == "satisfied" and c.closed_by == "documents" and not met:
+                    # The document that satisfied it was rejected or replaced: it is needed again.
+                    c.status, c.closed_at, c.closed_by, c.note = "open", None, None, "the document is needed again"
         for code, c in have.items():
             if code not in expected and c.status == "open":
                 c.status, c.closed_at, c.closed_by, c.note = "withdrawn", now, "underwriting", "no longer applies"

@@ -241,7 +241,7 @@ PODS: tuple[PodSpec, ...] = (
         done_when=("A borrower can only ever see their own loans and documents",),
     ),
     PodSpec(
-        "submission", "Lender submission", "respiratory", "shared", "2027-03-13", "planned",
+        "submission", "Lender submission", "respiratory", "shared", "2027-03-13", "partial",
         "Sends the package and tracks the lender through to clear to close.",
         ("Submission records", "Lender conditions", "Approvals", "Clear to close"),
         consumes=("loan.package.ready", "disclosure.clock.cleared"),

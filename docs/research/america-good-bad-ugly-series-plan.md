@@ -13,6 +13,19 @@ one-minute episodes:
 - **The Bad:** what it cost and where it failed, told through the record.
 - **The Ugly:** what was hidden, denied or left out of the version everyone learned.
 
+## The voice (set by Don, 12 Dec)
+
+Every season is a love letter. The narrator speaks as someone who loves this country and reveres the
+people who built it and those who defended it, and that holds in all three acts:
+
+- **The Good** is told with gratitude.
+- **The Bad** is told with grief, the way you speak of the failings of someone you love.
+- **The Ugly** is told with honesty, because love that hides the truth is flattery.
+
+The voice changes the tone, never the facts. Nothing is softened, left out or invented to protect the
+subject, and nothing is told with contempt. Sacrifice is named specifically: who, where, what it cost.
+Open idea, not yet settled: the narrator writes to America directly, as "you", one letter per episode.
+
 Rules for every season:
 - Same events can appear in more than one act, seen from a different participant.
 - Each episode: a hook in the first three seconds, one documented event, a tease of the next.

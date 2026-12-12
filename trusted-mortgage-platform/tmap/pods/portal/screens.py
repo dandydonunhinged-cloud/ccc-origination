@@ -35,7 +35,8 @@ COOKIE = "tmap_portal"
 MAX_TOKEN = 200
 SENT = "If that address has a loan with us, we have emailed a sign-in link."
 EXPIRED = "This link has expired or was already used."
-MESSAGES = {"uploaded": "Thank you. We received your file and will look at it soon.",
+MESSAGES = {"certified": "Thank you. Your certification was recorded.",
+            "uploaded": "Thank you. We received your file and will look at it soon.",
             "sent": "Your message was sent. We will reply here."}
 
 CSS = """
@@ -228,6 +229,22 @@ def build_portal_screens(session_factory, registry, company_id: int) -> APIRoute
     post_route("/sign-out", sign_out)
 
     # -- one loan ----------------------------------------------------------------
+    def certification_card(s, ps, loan) -> str:
+        cert = portal.certification(s, ps, loan)
+        if cert is None:
+            return ""
+        if cert["done"]:
+            return (f'<div class="card"><h3>Business-purpose certification</h3>'
+                    f'<p>Certified on {e(cert["on"].isoformat() if cert["on"] else "an earlier date")}.</p></div>')
+        return ('<h2>Business-purpose certification</h2>'
+                f'<div class="card"><p class="msg">{e(cert["wording"])}</p>'
+                f'<form class="box" method="post" action="/portal/loans/{loan.id}/certify">'
+                f'<input type="hidden" name="csrf_token" value="{e(ps.csrf_token)}">'
+                '<label><span><input type="checkbox" name="agree" value="yes" required '
+                'style="width:auto;min-height:0"> I have read and agree</span></label>'
+                '<label>Your full name<input name="full_name" required maxlength="200" autocomplete="name"></label>'
+                '<button>Certify</button></form></div>')
+
     def loan_page(s, ps, loan, request: Request | None = None, error: str = "", draft: str = "",
                   status: int = 200):
         st = portal.status(s, ps, loan)
@@ -239,6 +256,7 @@ def build_portal_screens(session_factory, registry, company_id: int) -> APIRoute
             body += f'<p class="ok" role="status">{e(MESSAGES[key])}</p>'
         body += '<p><a href="/portal">Back to your loans</a></p>'
         body += f'<div class="card"><h3>Where things stand</h3><p>{e(st["stage"])}</p></div>'
+        body += certification_card(s, ps, loan)
         body += "<h2>What we need from you</h2>"
         if not st["items"]:
             body += "<p>We do not need anything from you right now.</p>"
@@ -296,6 +314,22 @@ def build_portal_screens(session_factory, registry, company_id: int) -> APIRoute
         settle(s)
         return go(f"/portal/loans/{loan.id}?msg=sent")
     post_route("/loans/{loan_id}/messages", post_message)
+
+    def certify(s, ps, request: Request, form: dict):
+        loan = portal.loan_for(s, ps, request.path_params["loan_id"])
+        if loan is None:
+            return not_found(ps)
+        try:
+            portal.certify(s, ps, loan, agreed=form.get("agree") == "yes", typed_name=form.get("full_name", ""))
+        except LookupError:
+            s.rollback()
+            return not_found(ps)
+        except ValueError as exc:
+            s.rollback()
+            return loan_page(s, ps, loan, error=str(exc), status=400)
+        settle(s)
+        return go(f"/portal/loans/{loan.id}?msg=certified")
+    post_route("/loans/{loan_id}/certify", certify)
 
     # -- upload (multipart) ----------------------------------------------------------
     def upload_done(request: Request, fields: dict, data: bytes | None, filename: str, too_large: bool):

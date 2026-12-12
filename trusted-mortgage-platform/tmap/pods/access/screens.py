@@ -614,6 +614,7 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
                         .order_by(Suppression.id.desc()).limit(200)).all()
         body = banner(request) + ('<p><a href="/admin/compliance/thresholds">Yearly QM and high-cost thresholds</a> | '
                                   '<a href="/admin/compliance/apor">Average prime offer rates</a> | '
+                                  '<a href="/admin/compliance/licences">Licences</a> | '
                                   '<a href="/admin/hmda">HMDA records</a></p>')
         body += "<h2>Do-not-contact list</h2>" + table(
             ["Address", "Reason", "Added by", "When"], [[x.address, x.reason, x.source, stamp(x.created_at)] for x in sup])
@@ -622,7 +623,16 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
 <label>Email address or US phone number<input name="address" required maxlength="320"></label>
 <button>Add to the list</button></form>"""
         markets = access.markets(s, cid)
-        body += "<h2>Markets switched on</h2>" + table(["State", "Section"], [[m["state"], m["segment"]] for m in markets])
+        today = utcnow().date()
+        body += ("<h2>Markets switched on</h2>"
+                 '<p class="hint">Consumer markets only open while both the company and the loan originator licence '
+                 'are active for the state. <a href="/admin/compliance/licences">Record licences</a>.</p>')
+        body += table(["State", "Section", "Licences"], [
+            [m["state"], m["segment"],
+             ("" if m["segment"] != "consumer" else
+              (f"closed: {compliance.consumer_licence_gap(s, cid, m['state'], today)}"
+               if compliance.consumer_licence_gap(s, cid, m["state"], today) else "licensed, open"))]
+            for m in markets])
         if owner:
             current = "\n".join(f"{m['state']} {m['segment']}" for m in markets)
             body += f"""<form class="box" method="post" action="/admin/compliance/markets">{ctx.csrf()}

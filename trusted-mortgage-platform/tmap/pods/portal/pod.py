@@ -302,6 +302,40 @@ class PortalPod(Pod):
     def sign_out(self, session: Session, ps: PortalSession, now: datetime | None = None) -> None:
         ps.revoked_at = now or utcnow()
 
+    # -- business-purpose certification --------------------------------------------------------
+    def _signer(self, session: Session, ps: PortalSession, loan):
+        """The borrower, co-borrower or guarantor on this file whose email is the signed-in address."""
+        return next((p for p in self.registry.get("intake").parties(session, loan)
+                     if p.role in SIGNER_ROLES and norm_email(p.email or "") == ps.email), None)
+
+    def certification(self, session: Session, ps: PortalSession, loan) -> dict | None:
+        """What the borrower sees about the business-purpose certification; None when it does not apply
+        (consumer files) or the signed-in person is not a signer."""
+        if loan.section == "consumer" or self._signer(session, ps, loan) is None:
+            return None
+        if loan.bp_certified_by:
+            return {"done": True, "on": loan.bp_signed_on}
+        from tmap.pods.intake.pod import BP_DRAFT_WORDING
+        wording = self.registry.get("compliance").wording(session, loan.company_id, "business_purpose_certification")
+        return {"done": False, "wording": wording.text if wording else BP_DRAFT_WORDING}
+
+    def certify(self, session: Session, ps: PortalSession, loan, *, agreed: bool, typed_name: str,
+                now: datetime | None = None) -> None:
+        """Record the certification from the portal. The typed name must be the signed-in signer's own name."""
+        now = now or utcnow()
+        signer = self._signer(session, ps, loan)
+        if loan.section == "consumer" or signer is None:
+            raise LookupError("not found")
+        if loan.bp_certified_by:
+            raise ValueError("This has already been certified.")
+        if not agreed:
+            raise ValueError("Tick the box to say you have read and agree.")
+        if " ".join((typed_name or "").split()).lower() != " ".join(signer.full_name.split()).lower():
+            raise ValueError("Type your full name exactly as it appears on your application.")
+        self.registry.get("intake").certify_business_purpose(
+            session, loan, certified_by=signer.full_name, method="portal", signed_on=now.date(),
+            actor=f"borrower:{ps.email}", now=now)
+
     # -- what the borrower sees -------------------------------------------------------------------
     def status(self, session: Session, ps: PortalSession, loan) -> dict:
         """Only what a borrower should see: no internal findings, notes, pricing or other parties' IDs."""

@@ -13,11 +13,11 @@
 ## Corrections to the outline
 
 1. Ep 1: "orders only to revise" is right for Congress's 21 Feb 1787 call ("sole and express purpose of revising the Articles") but individual state commissions varied (Delaware's barred changing equal votes), and the convention voted on 30 May to start from a national government.
-2. Ep 4: three branches is right, but the framers also divided the legislature in two and power between nation and states; Madison argues for overlapping checks, not pure separation.
+2. Ep 4: premise stands; no outline error found beyond a framing note (checks and balances, not only separation, see Ep 4 section).
 3. Ep 5: "39 sign, and several refuse." 38 delegates signed in person and George Read signed for the absent John Dickinson (39 signatures, per the National Archives). Only three present delegates refused (Randolph, Mason, Gerry). Thirteen other attendees had left or never signed; 16 of 55 attendees are non-signers.
 4. Ep 7: "a promised bill of rights" overstates it. Massachusetts and later states ratified with recommended amendments, not a binding promise, and the recommendations were not limited to individual rights.
 5. Ep 8: "amendments he had argued were unnecessary" is not fair to Madison's own words. He wrote on 17 Oct 1788 that his opinion "has always been in favor of a bill of rights" though he never thought the omission "a material defect." The "unnecessary and dangerous" argument is Hamilton's (Federalist No. 84) and James Wilson's.
-6. Ep 9: "1801: a tied election." The election was 1800; the tie was resolved on 17 Feb 1801. Ballot count: the House Journal shows 36 ballots; secondary sources say five or six days.
+6. Ep 9: "1801: a tied election." The election was 1800; the tie was resolved on 17 Feb 1801. Ballot count: the House Journal shows 36 ballots; the days over which the ballots fell are reported differently by different sources (see Ep 9 disputes).
 7. Ep 11: the three-fifths ratio was not invented at the convention; delegates took it from a Continental Congress resolution of 18 April 1783 on tax quotas.
 8. Ep 12: the clause never names slaves. It bars Congress from prohibiting "the Migration or Importation of such Persons as any of the States now existing shall think proper to admit" before 1808, permits a tax up to ten dollars a head, and is shielded by Article V. The ban took effect 1 Jan 1808.
 9. Ep 14: the Constitution set no voting rules; Article I, section 2 defers to each state's rules for the larger house. A full 1790 state-by-state table was not retrieved.

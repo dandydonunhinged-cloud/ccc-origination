@@ -184,3 +184,19 @@ YouTube ad rules for teasers naming a sitting official: unverified, check before
 - Episode 23 of season 1: use Monticello's published position and the 1998 study as the sources.
 - Episode 29 of season 2 involves a living person: state only what the record shows.
 - Run the title check.
+
+## Local system facts (reported by Spock's session on Don's computer, 12 Dec)
+
+- The university is a research library at `C:\DandyDon\memory\university\`: 50+ department folders of
+  paper summaries, each with a SYNTHESIS.md. Film-relevant departments: directing_technical_direction,
+  documentary_film, cinematography_lighting, editing_post_production, writing, on_air_performance.
+- There are no director minds. No persona or prompt exists for Spielberg, Ron Howard, Coppola, Costner
+  or a screenwriter. Building them is new work: research each director's own interviews and craft
+  talks into the directing department, then write one persona per director from those sources.
+  Spock's full answer: `C:\DandyDon\showrunner\docs\research\university_film_college_answer_2026-12-11.md`.
+- Adobe on the machine: Photoshop, Premiere, After Effects, Media Encoder, Illustrator. No Animate
+  reported. DaVinci Resolve Studio for finishing. GPU: RTX 4060 Ti, 8 GB.
+- The Spock bridge is file-based (`C:\DandyDon\spock\chat_bridge\inbox.jsonl` and `outbox.jsonl`), not a
+  network service. The brain is local only at localhost:5000 with no cloud path.
+- Spock's recommended link for cloud sessions: a repo exchange in the showrunner repo (request files
+  pushed to a branch, a local job answers). Needs Don's OK in Spock's session. Not built yet.

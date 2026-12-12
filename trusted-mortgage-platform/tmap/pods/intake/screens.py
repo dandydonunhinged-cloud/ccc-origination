@@ -27,7 +27,7 @@ from tmap.kernel.db import utcnow
 from tmap.pods.access.routes import COOKIE
 from tmap.pods.access.screens import (MAX_BODY, Ctx, Raw, _first, back_link, button_form, e, redirect, shell,
                                       stamp, table, to_id)
-from tmap.pods.intake.pod import MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, Property, cents, deal_totals
+from tmap.pods.intake.pod import FINISHED, MAX_CENTS, LOAN_TYPES, OCCUPANCY, PARTY_ROLES, PURPOSES, LoanFile, Party, Property, cents, deal_totals
 
 class Missing(Exception):
     """The named row does not exist on this file."""
@@ -36,8 +36,14 @@ class Missing(Exception):
 MESSAGES = {
     "party_edit": "Party updated.", "party_removed": "Party removed.", "property_removed": "Property removed.",
     "party": "Party added.", "property": "Property added.", "request": "Loan request saved.",
-    "complete": "The file is marked complete.", "reopen": "The file is open for changes again.",
+    "complete": "The file is marked complete.", "ended_withdrawn": "The file is closed as withdrawn.",
+    "ended_incomplete": "The file is closed as incomplete.",
+    "ended_denied": "The file is closed as denied. The adverse action notice is due within 30 days of the "
+                    "decision, and a task has been opened for it.", "reopen": "The file is open for changes again.",
 }
+END_CHOICES = (("withdrawn", "Withdrawn: the borrower decided not to go ahead"),
+               ("denied", "Denied: we or the lender declined the application"),
+               ("incomplete", "Incomplete: the borrower never finished the application"))
 ENTITY_TYPES = ("llc", "corporation", "trust", "partnership")
 CITIZENSHIP = ("us_citizen", "permanent_resident", "foreign_national")
 PROPERTY_MONEY = (("purchase_price", "Purchase price"), ("as_is_value", "As-is value"),
@@ -365,6 +371,17 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
 <label>Term in months<input name="term_months" inputmode="numeric" maxlength="3" value="{e(loan.term_months)}"></label>
 <button>Save request</button></form></details>"""
 
+    def end_form(ctx: Ctx, loan: LoanFile) -> str:
+        radios = "".join(f'<label><span><input type="radio" name="outcome" value="{k}" required '
+                         f'style="width:auto;min-height:0"> {e(text)}</span></label>' for k, text in END_CHOICES)
+        return f"""<h2>End this file</h2>
+<p class="hint">Use this when the loan will not fund. It stops the work on this file, and cannot be undone.</p>
+<form class="box" method="post" action="/admin/loans/{loan.id}/end">{ctx.csrf()}
+{radios}
+<label>Why is the file ending? (5 to 500 characters)<input name="reason" maxlength="500" required></label>
+<label><span><input type="checkbox" name="confirm" value="yes" required style="width:auto;min-height:0"> I confirm this file will not fund</span></label>
+<button>End this file</button></form>"""
+
     def loan_page(ctx: Ctx, request: Request, loan_id: int, error: str = "", status: int = 200):
         s = ctx.s
         loan = s.get(LoanFile, loan_id)
@@ -418,7 +435,13 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
         body += "<h2>Still missing</h2>" + (
             "<ul>" + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul>" if missing
             else "<p>Nothing is missing.</p>")
-        if ctx.can("leads.write"):
+        if loan.status in FINISHED:
+            label = {"funded": "funded"}.get(loan.status, f"ended as {loan.status}")
+            when = stamp(loan.ended_at) if loan.ended_at else ""
+            note = f" on {e(when)}" if when else ""
+            reason = f" Reason: {e(loan.end_reason)}" if loan.end_reason else ""
+            body = (f'<p class="ok" role="status"><b>This file {e(label)}</b>{note}.{reason}</p>') + body
+        if ctx.can("leads.write") and loan.status not in FINISHED:
             body += "<h2>Change this file</h2>"
             if loan.status == "started":
                 body += "<h3>Edit or remove</h3>" + "".join(edit_party_form(ctx, loan, p) for p in parties)
@@ -429,6 +452,7 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
             else:
                 body += f'<p class="hint">This file is {e(loan.status)}. Reopen it to change it.</p>'
                 body += button_form(ctx, f"/admin/loans/{loan.id}/reopen", "Reopen")
+            body += end_form(ctx, loan)
         return shell(f"Loan file {loan.id}", body, ctx, "Loans", status)
 
     def loan_detail(ctx: Ctx, request: Request):
@@ -437,7 +461,8 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
     get_route("/loans/{loan_id}", "leads.read", loan_detail)
 
     # -- changes -------------------------------------------------------------
-    def change(ctx: Ctx, request: Request, form: dict, message: str, action: Callable[[LoanFile], object]):
+    def change(ctx: Ctx, request: Request, form: dict, message: str, action: Callable[[LoanFile], object],
+               message_after: Callable[[], str] | None = None):
         loan = find_loan(ctx, request.path_params["loan_id"])
         if loan is None:
             return not_found(ctx)
@@ -450,7 +475,7 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
             ctx.s.rollback()  # the pod may have touched the file before it refused
             return loan_page(ctx, request, loan_id, scrub(str(exc), form), 400)
         finish(ctx.s)
-        return redirect(f"/admin/loans/{loan_id}?msg={message}")
+        return redirect(f"/admin/loans/{loan_id}?msg={message_after() if message_after else message}")
 
     def on_file(ctx: Ctx, model, raw_id: str, loan: LoanFile, what: str):
         """A party or property of this file, else Missing (404): another file's rows are never reachable."""
@@ -513,5 +538,20 @@ def build_intake_screens(session_factory, registry, company_id: int) -> APIRoute
             intake.reopen(ctx.s, loan, actor=ctx.user.email)
         return change(ctx, request, form, "reopen", action)
     post_route("/loans/{loan_id}/reopen", "leads.write", reopen)
+
+    def end(ctx: Ctx, request: Request, form: dict):
+        chosen: list[str] = []
+
+        def action(loan):
+            outcome = choice_field(form, "outcome", "Outcome", [k for k, _ in END_CHOICES], required=True)
+            reason = text_field(form, "reason", "Reason", 500, required=True)
+            if len(reason) < 5:
+                raise ValueError("Reason must be at least 5 characters.")
+            if form.get("confirm") != "yes":
+                raise ValueError("Tick the box to confirm that this file will not fund.")
+            intake.end_file(ctx.s, loan, outcome=outcome, reason=reason, actor=ctx.user.email)
+            chosen.append(outcome)
+        return change(ctx, request, form, "", action, lambda: f"ended_{chosen[0]}")
+    post_route("/loans/{loan_id}/end", "leads.write", end)
 
     return router

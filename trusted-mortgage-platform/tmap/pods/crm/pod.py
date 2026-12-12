@@ -333,17 +333,21 @@ class CrmPod(Pod):
         out = [{"kind": "conversion_by_score_band", "window_days": 28,
                 "rows": [{"band_from": int(b), "leads": c, "qualified": int(q or 0)}
                          for b, c, q in rows]}]
-        since = now - timedelta(days=90)
-        by_source = session.execute(
-            select(Lead.source, func.count(),
-                   func.sum(case((Lead.stage.in_(("application", "funded")) | Lead.outcome.is_not(None), 1),
-                                 else_=0)),
-                   func.sum(case((Lead.outcome == "funded", 1), else_=0)),
-                   func.sum(case((Lead.outcome.in_(("withdrawn", "denied", "incomplete")), 1), else_=0)))
-            .where(Lead.created_at >= since).group_by(Lead.source).order_by(Lead.source)).all()
         out.append({"kind": "outcome_by_source", "window_days": 90,
-                    "rows": [{"source": s, "leads": n, "applications": int(a or 0), "funded": int(f or 0),
-                              "ended_unfunded": int(x or 0),
-                              "funded_pct": round(100 * int(f or 0) / n, 1) if n else 0.0}
-                             for s, n, a, f, x in by_source]})
+                    "rows": self.outcomes_by_source(session, None, now)})
         return out
+
+    def outcomes_by_source(self, session, company_id: int | None, now, days: int = 90) -> list[dict]:
+        """Leads created in the last `days` days, by source: how many reached an application, funded, or ended
+        without funding. `company_id=None` counts every company (the weekly review); screens always pass one."""
+        query = (select(Lead.source, func.count(),
+                        func.sum(case((Lead.stage.in_(("application", "funded")) | Lead.outcome.is_not(None), 1),
+                                      else_=0)),
+                        func.sum(case((Lead.outcome == "funded", 1), else_=0)),
+                        func.sum(case((Lead.outcome.in_(("withdrawn", "denied", "incomplete")), 1), else_=0)))
+                 .where(Lead.created_at >= now - timedelta(days=days)).group_by(Lead.source).order_by(Lead.source))
+        if company_id is not None:
+            query = query.where(Lead.company_id == company_id)
+        return [{"source": s, "leads": n, "applications": int(a or 0), "funded": int(f or 0),
+                 "ended_unfunded": int(x or 0), "funded_pct": round(100 * int(f or 0) / n, 1) if n else 0.0}
+                for s, n, a, f, x in session.execute(query).all()]

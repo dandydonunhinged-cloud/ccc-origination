@@ -48,6 +48,9 @@ MESSAGES = {
     "wording": "Wording published.", "review": "Rules review recorded.",
 }
 
+OUTCOME_LABELS = {"funded": "Funded", "withdrawn": "Withdrawn by the borrower", "denied": "Denied",
+                  "incomplete": "Closed as incomplete"}
+
 CSS = """
 *{box-sizing:border-box}
 body{margin:0;font:1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2733;background:#f4f6f8}
@@ -396,7 +399,15 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
             tiles.append(("Open faults", faults, "/admin/system", faults > 0))
         html = "".join(f'<div class="tile{" warn" if warn else ""}"><b>{e(n)}</b>'
                        f'<a href="{href}">{e(label)}</a></div>' for label, n, href, warn in tiles)
-        return shell("Dashboard", f'<div class="tiles">{html}</div>', ctx, "Dashboard")
+        body = f'<div class="tiles">{html}</div>'
+        if ctx.can("leads.read"):
+            found = crm.outcomes_by_source(s, cid, now)
+            body += ("<h2>Pipeline outcomes</h2>"
+                     '<p class="hint">Leads created in the last 90 days, by where they came from.</p>'
+                     + str(table(["Source", "Leads", "Applications", "Funded", "Ended without funding", "Funded %"],
+                                 [[r["source"], r["leads"], r["applications"], r["funded"], r["ended_unfunded"],
+                                   f'{r["funded_pct"]}%'] for r in found])))
+        return shell("Dashboard", body, ctx, "Dashboard")
     get_route("", None, dashboard)
 
     # -- leads ---------------------------------------------------------------
@@ -437,8 +448,13 @@ def build_screens(session_factory, registry, company_id: int) -> APIRouter:
                  ("Email consent", "yes" if c.consent_email else "no"), ("Text consent", "yes" if c.consent_sms else "no"),
                  ("Segment", lead.segment), ("Purpose", lead.purpose), ("Property state", lead.state),
                  ("Source", lead.source), ("Score", f"{lead.score} ({detail})"),
-                 ("Route", f"{lead.route}: {lead.route_reason}"), ("Stage", lead.stage),
+                 ("Route", f"{lead.route}: {lead.route_reason}"),
+                 ("Stage", "Funded" if lead.stage == "funded" else lead.stage),
                  ("Created", stamp(lead.created_at))]
+        if lead.outcome:
+            facts.append(("Outcome", OUTCOME_LABELS.get(lead.outcome, lead.outcome)))
+            if lead.outcome_reason:
+                facts.append(("Outcome reason", lead.outcome_reason))
         body = banner(request) + back_link("/admin/leads", "All leads")
         body += "<dl class=\"facts\">" + "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in facts) + "</dl>"
         if ctx.can("leads.write"):
